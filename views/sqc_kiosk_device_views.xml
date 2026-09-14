@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_t4_sqc_kiosk_device_list" model="ir.ui.view">
+        <field name="name">t4.sqc.kiosk.device.list</field>
+        <field name="model">t4.sqc.kiosk.device</field>
+        <field name="arch" type="xml">
+            <list string="KCS Kiosk Devices">
+                <field name="name"/>
+                <field name="device_uid"/>
+                <field name="display_id"/>
+                <field name="factory_id"/>
+                <field name="line_id"/>
+                <field name="product_tmpl_id"/>
+                <field name="product_id"/>
+                <field name="active"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_t4_sqc_kiosk_device_form" model="ir.ui.view">
+        <field name="name">t4.sqc.kiosk.device.form</field>
+        <field name="model">t4.sqc.kiosk.device</field>
+        <field name="arch" type="xml">
+            <form string="KCS Kiosk Device">
+                <sheet>
+                    <widget name="web_ribbon" text="Archived" bg_color="text-bg-danger" invisible="active"/>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name" placeholder="Tablet KCS Line 01"/></h1>
+                    </div>
+                    <group>
+                        <group string="Device">
+                            <field name="device_uid"/>
+                            <field name="display_id" options="{'no_create': True}"/>
+                            <field name="active"/>
+                        </group>
+                        <group string="KCS Context">
+                            <field name="factory_id"/>
+                            <field name="line_id"/>
+                            <field name="product_tmpl_id"/>
+                            <field name="product_id" options="{'no_create': True}"/>
+                        </group>
+                    </group>
+                    <div class="alert alert-info" role="alert">
+                        Kiosk này chỉ hiển thị dữ liệu KCS read-only. Thao tác tạo result,
+                        ghi lỗi và PASS/FAIL sẽ được bổ sung ở phase sau.
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_t4_sqc_kiosk_device" model="ir.actions.act_window">
+        <field name="name">KCS Kiosk Devices</field>
+        <field name="res_model">t4.sqc.kiosk.device</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <menuitem id="menu_t4_sqc_kiosk_device"
+              name="Kiosk Devices"
+              parent="t4_sqc.menu_t4_sqc_kcs"
+              action="action_t4_sqc_kiosk_device"
+              sequence="40"
+              groups="sqc_kiosk.group_sqc_kiosk_manager"/>
+</odoo>

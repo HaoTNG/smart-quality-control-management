@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="sqc_kiosk.KcsKioskApp">
+        <main class="sqc-kiosk-app">
+            <t t-if="state.loading">
+                <div class="sqc-kiosk-loading">Đang tải dữ liệu KCS...</div>
+            </t>
+            <t t-elif="state.error">
+                <section class="sqc-kiosk-error">
+                    <h2>Không thể tải KCS</h2>
+                    <p t-esc="state.error"/>
+                    <button class="btn btn-primary" t-on-click="loadContext">Thử lại</button>
+                </section>
+            </t>
+            <t t-else="">
+                <header class="sqc-kiosk-header">
+                    <div>
+                        <div class="sqc-kiosk-eyebrow">KCS KIOSK</div>
+                        <h1 t-esc="context.kiosk.name"/>
+                        <span t-esc="context.kiosk.product_name || context.kiosk.product_tmpl_name"/>
+                    </div>
+                    <div class="sqc-kiosk-meta">
+                        <strong t-esc="context.kiosk.line_label"/>
+                        <span t-esc="context.kiosk.factory_label"/>
+                        <span t-esc="context.operator.name"/>
+                    </div>
+                </header>
+
+                <nav class="sqc-kiosk-nav" aria-label="KCS navigation">
+                    <button t-att-class="state.activePanel === 'overview' ? 'active' : ''"
+                            t-on-click="() => openPanel('overview')">Tổng quan</button>
+                    <button t-att-class="state.activePanel === 'plan' ? 'active' : ''"
+                            t-on-click="() => openPanel('plan')">Kế hoạch</button>
+                    <button t-att-class="state.activePanel === 'document' ? 'active' : ''"
+                            t-on-click="() => openPanel('document')">Tài liệu</button>
+                    <button t-att-class="state.activePanel === 'checklist' ? 'active' : ''"
+                            t-on-click="() => openPanel('checklist')">Tiêu chí</button>
+                    <button t-att-class="state.activePanel === 'results' ? 'active' : ''"
+                            t-on-click="() => openPanel('results')">Kết quả gần đây</button>
+                </nav>
+
+                <section class="sqc-kiosk-content">
+                    <div class="sqc-kiosk-section-heading">
+                        <h2 t-esc="panelTitle"/>
+                        <span t-if="context.status === 'configuration_error'" class="badge text-bg-danger">Nhiều plan đang hoạt động</span>
+                        <span t-elif="context.status === 'no_active_plan'" class="badge text-bg-warning">Chưa có plan active</span>
+                    </div>
+
+                    <t t-if="state.activePanel === 'overview'">
+                        <div class="sqc-kiosk-grid">
+                            <article class="sqc-kiosk-card sqc-kiosk-card-clickable" t-on-click="() => openPanel('plan')">
+                                <span class="sqc-kiosk-card-label">PLAN</span>
+                                <strong t-esc="context.plan ? context.plan.name : 'Chưa có plan'"/>
+                                <span t-esc="context.plan ? context.plan.state_label : 'Đang chờ cấu hình'"/>
+                            </article>
+                            <article class="sqc-kiosk-card sqc-kiosk-card-clickable" t-on-click="() => openPanel('document')">
+                                <span class="sqc-kiosk-card-label">TÀI LIỆU</span>
+                                <strong t-esc="context.document ? context.document.name : 'Chưa có tài liệu'"/>
+                                <span t-esc="context.document ? context.document.line_count + ' tiêu chí' : '0 tiêu chí'"/>
+                            </article>
+                            <article class="sqc-kiosk-card sqc-kiosk-card-clickable" t-on-click="() => openPanel('checklist')">
+                                <span class="sqc-kiosk-card-label">SẢN PHẨM</span>
+                                <strong t-esc="context.kiosk.product_name || context.kiosk.product_tmpl_name"/>
+                                <span t-esc="context.kiosk.line_label"/>
+                            </article>
+                        </div>
+                    </t>
+
+                    <t t-elif="state.activePanel === 'plan'">
+                        <article t-if="context.plan" class="sqc-kiosk-detail-card">
+                            <h3 t-esc="context.plan.name"/>
+                            <dl>
+                                <dt>Sản phẩm</dt><dd t-esc="context.plan.product_name || context.plan.product_tmpl_name"/>
+                                <dt>Tài liệu</dt><dd t-esc="context.plan.document_name || 'Chưa gán'"/>
+                                <dt>Thời gian</dt><dd><t t-esc="context.plan.date_start"/> – <t t-esc="context.plan.date_end || 'Không giới hạn'"/></dd>
+                                <dt>Trạng thái</dt><dd t-esc="context.plan.state_label"/>
+                            </dl>
+                            <button class="btn btn-outline-primary" t-on-click="() => openPanel('document')">Mở tài liệu</button>
+                        </article>
+                        <p t-else="" class="sqc-kiosk-empty">Không có kế hoạch KCS phù hợp với kiosk này.</p>
+                    </t>
+
+                    <t t-elif="state.activePanel === 'document'">
+                        <article t-if="context.document" class="sqc-kiosk-detail-card">
+                            <h3 t-esc="context.document.name"/>
+                            <p t-esc="context.document.product_name || context.document.product_tmpl_name"/>
+                            <button class="btn btn-primary" t-on-click="() => openPanel('checklist')">Xem tiêu chí kiểm tra</button>
+                        </article>
+                        <p t-else="" class="sqc-kiosk-empty">Plan hiện tại chưa có tài liệu KCS.</p>
+                    </t>
+
+                    <t t-elif="state.activePanel === 'checklist'">
+                        <div t-if="context.document" class="sqc-kiosk-checklist">
+                            <article t-foreach="context.document.lines" t-as="line" t-key="line.id" class="sqc-kiosk-check-card">
+                                <div class="sqc-kiosk-check-title">
+                                    <strong t-esc="line.defect.name"/>
+                                    <span t-esc="line.severity.name"/>
+                                </div>
+                                <div class="sqc-kiosk-check-meta">
+                                    <span t-esc="line.category.name"/>
+                                    <span t-esc="line.location || 'Chưa xác định vị trí'"/>
+                                </div>
+                                <p t-if="line.instruction_text" t-esc="line.instruction_text"/>
+                                <a t-if="line.video_url" t-att-href="line.video_url" target="_blank" rel="noreferrer">Mở video hướng dẫn</a>
+                            </article>
+                        </div>
+                        <p t-else="" class="sqc-kiosk-empty">Chưa có checklist để hiển thị.</p>
+                    </t>
+
+                    <t t-elif="state.activePanel === 'results'">
+                        <div t-if="context.recent_results.length" class="sqc-kiosk-results">
+                            <article t-foreach="context.recent_results" t-as="result" t-key="result.id" class="sqc-kiosk-result-row">
+                                <strong t-esc="result.serial_number || result.name"/>
+                                <span t-esc="result.overall_result || 'Chưa xác định'"/>
+                                <span t-esc="result.inspect_time"/>
+                                <span t-esc="result.inspector"/>
+                            </article>
+                        </div>
+                        <p t-else="" class="sqc-kiosk-empty">Chưa có kết quả gần đây.</p>
+                    </t>
+                </section>
+            </t>
+        </main>
+    </t>
+</templates>

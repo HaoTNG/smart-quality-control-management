@@ -1,0 +1,2 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_t4_sqc_kiosk_device_manager,t4.sqc.kiosk.device manager,model_t4_sqc_kiosk_device,sqc_kiosk.group_sqc_kiosk_manager,1,1,1,1
