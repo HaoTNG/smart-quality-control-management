@@ -23,6 +23,11 @@ class SqcKioskDevice(models.Model):
         domain=[('state', '=', 'public')],
         help='Display public dùng làm shell và session cho kiosk này.',
     )
+    kiosk_url = fields.Char(
+        string='Kiosk URL',
+        compute='_compute_kiosk_url',
+        help='URL public để mở workspace KCS Kiosk trên tablet hoặc browser.',
+    )
     factory_id = fields.Selection(
         selection=[
             ('factory_01', 'Nhà xưởng 01'),
@@ -56,6 +61,16 @@ class SqcKioskDevice(models.Model):
         help='Để trống nếu kiosk dùng chung cho mọi biến thể của loại sản phẩm.',
     )
     active = fields.Boolean(string='Đang hoạt động', default=True)
+
+    @api.depends('display_id', 'display_id.slug')
+    def _compute_kiosk_url(self):
+        base_url = self.env['ir.config_parameter'].sudo().get_param('web.base.url')
+        for record in self:
+            record.kiosk_url = (
+                f'{base_url}/kcs-kiosk/{record.display_id.slug}'
+                if base_url and record.display_id and record.display_id.slug
+                else False
+            )
 
     _sql_constraints = [
         (

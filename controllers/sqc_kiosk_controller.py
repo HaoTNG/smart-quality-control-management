@@ -1,7 +1,7 @@
 from odoo import http
 from odoo.http import request
 
-from screen_builder.services.session_service import SessionService
+from odoo.addons.screen_builder.services.session_service import SessionService
 
 from ..services.sqc_kiosk_context import SqcKioskContextService
 
