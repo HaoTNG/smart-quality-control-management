@@ -32,7 +32,7 @@ class SqcKioskController(http.Controller):
             return request.redirect(f'/display/auth/login?slug={slug}')
 
         return request.render(
-            'sqc_kiosk.kcs_kiosk_page',
+            't4_sqc_kios.kcs_kiosk_page',
             {
                 'kiosk': kiosk,
                 'display': kiosk.display_id,

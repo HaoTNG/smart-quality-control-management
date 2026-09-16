@@ -24,9 +24,9 @@ KCS plan, document, checklist, defect, and result information.
     ],
     'assets': {
         'web.assets_frontend': [
-            'sqc_kiosk/static/src/kiosk/kcs_kiosk_app.js',
-            'sqc_kiosk/static/src/kiosk/kcs_kiosk_app.xml',
-            'sqc_kiosk/static/src/kiosk/kcs_kiosk_app.scss',
+            't4_sqc_kios/static/src/kiosk/kcs_kiosk_app.js',
+            't4_sqc_kios/static/src/kiosk/kcs_kiosk_app.xml',
+            't4_sqc_kios/static/src/kiosk/kcs_kiosk_app.scss',
         ],
     },
     'installable': True,

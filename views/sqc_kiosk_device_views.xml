@@ -62,5 +62,5 @@
               parent="t4_sqc.menu_t4_sqc_kcs"
               action="action_t4_sqc_kiosk_device"
               sequence="40"
-              groups="sqc_kiosk.group_sqc_kiosk_manager"/>
+              groups="t4_sqc.group_t4_sqc_user"/>
 </odoo>
