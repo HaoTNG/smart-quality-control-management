@@ -10,7 +10,7 @@
             </head>
             <body class="sqc-kiosk-body">
                 <div id="sqc_kiosk_root"
-                     t-att-data-slug="display.slug"
+                     t-att-data-device-uid="kiosk.device_uid"
                      t-att-data-kiosk-id="kiosk.id">
                     <div class="sqc-kiosk-loading">Đang tải màn hình KCS...</div>
                 </div>

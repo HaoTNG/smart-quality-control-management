@@ -1,35 +1,34 @@
-# SQC Kiosk
+# T4 SQC Kiosk
 
-Read-only KCS workspace for a configured kiosk device.
+Standalone hardcoded KCS kiosk UI for Odoo 19.
 
-## Current scope
+## Architecture
 
-This first skeleton provides:
+This module does **not** depend on Screen Builder. The kiosk screen is rendered
+from a dedicated Odoo HTTP route and controlled by the module's own JavaScript
+and SCSS.
 
-- Kiosk device configuration.
-- Mapping from a kiosk to a `screen.builder.display`.
-- Mapping from a kiosk to factory, line, product template, and optional variant.
-- Reuse of the `screen_builder` display session and PIN flow.
-- A public KCS route at `/kcs-kiosk/<display-slug>`.
-- A read-only aggregate payload for the active KCS plan, document, checklist lines, defects, severities, and recent results.
-- Touch-friendly OWL navigation between overview, plan, document, checklist, and recent results.
+## Flow
 
-It does not create or update KCS results, defects, plans, or documents.
+1. Open the Kiosk URL generated from `device_uid`.
+2. Complete Kiosk setup if the device is still pending.
+3. KCS employee login by employee code/password or card.
+4. Show device, KCS plan and product context.
+5. Scan RFID TID to resolve the Product Item (`stock.lot`).
+6. Complete the hardcoded KCS checklist.
+7. Confirm completion. No defect = PASS; selected defects = FAIL.
+8. FAIL creates a Repair Task.
+9. Repair employee logs in, scans/opens the task and marks it DONE.
+10. The same RFID can then be scanned for Re-KCS, creating a new KCS result
+    while preserving the previous inspection history.
+11. History searches KCS results by RFID/Product Item.
 
-## Configuration
+## Kiosk URL
 
-1. Install `screen_builder`, `t4_sqc`, and `sqc_kiosk`.
-2. Create a public `screen.builder.display` and configure its PIN.
-3. Create a KCS Kiosk Device under `SQC > KCS > Kiosk Devices`.
-4. Select the public display, factory, line, product template, and optional variant.
-5. Open `/kcs-kiosk/<display-slug>` on the kiosk device.
-6. Complete the normal `screen_builder` display PIN login when redirected.
+`http://<odoo-host>:8069/kcs-kiosk/<device_uid>`
 
-The active plan is resolved read-only using the kiosk factory, line, product, and the current time window.
+## Notes
 
-## Later phases
-
-- Operator PIN/FaceID/RFID session.
-- Barcode/RFID product scan.
-- Result and defect write operations through a server-side service.
-- Evidence upload and audit events.
+The visual layout follows the supplied BA mockups. Business data remains
+loaded dynamically from `t4_sqc`, while the screen structure itself is fixed
+in code.

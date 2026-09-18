@@ -1,3 +1,5 @@
+import uuid
+
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
@@ -9,43 +11,47 @@ class SqcKioskDevice(models.Model):
 
     name = fields.Char(string='Tên kiosk', required=True)
     device_uid = fields.Char(
-        string='Device UID',
+        string='UUID',
         required=True,
         copy=False,
         index=True,
-        help='Mã định danh ổn định của tablet hoặc browser kiosk.',
+        default=lambda self: str(uuid.uuid4()),
+        help='UUID định danh duy nhất của kiosk.',
     )
-    display_id = fields.Many2one(
-        'screen.builder.display',
-        string='Screen Builder Display',
+    backend_url = fields.Char(
+        string='URL Backend',
+        default=lambda self: self.env['ir.config_parameter'].sudo().get_param('web.base.url'),
+    )
+    auth_code = fields.Char(
+        string='Mã xác thực',
+        copy=False,
+        help='Mã xác thực dùng khi setup kiosk với Backend.',
+    )
+    location = fields.Char(string='Vị trí')
+    setup_state = fields.Selection(
+        [('pending', 'Chưa kết nối'), ('connected', 'Connected'), ('failed', 'Failed')],
+        string='Trạng thái setup',
+        default='pending',
         required=True,
-        ondelete='restrict',
-        domain=[('state', '=', 'public')],
-        help='Display public dùng làm shell và session cho kiosk này.',
     )
     kiosk_url = fields.Char(
         string='Kiosk URL',
         compute='_compute_kiosk_url',
         help='URL public để mở workspace KCS Kiosk trên tablet hoặc browser.',
     )
-    factory_id = fields.Selection(
-        selection=[
-            ('factory_01', 'Nhà xưởng 01'),
-            ('factory_02', 'Nhà xưởng 02'),
-            ('factory_03', 'Nhà xưởng 03'),
-        ],
+    factory_id = fields.Many2one(
+        'mrp.workcenter',
         string='Nhà xưởng',
         required=True,
+        ondelete='restrict',
+        help='Trạm làm việc đại diện cho Nhà xưởng, dùng để khớp với KCS Plan.',
     )
-    line_id = fields.Selection(
-        selection=[
-            ('line_01', 'Chuyền 01'),
-            ('line_02', 'Chuyền 02'),
-            ('line_03', 'Chuyền 03'),
-            ('line_04', 'Chuyền 04'),
-        ],
+    line_id = fields.Many2one(
+        'mrp.workcenter',
         string='Chuyền may',
         required=True,
+        ondelete='restrict',
+        help='Trạm làm việc đại diện cho Chuyền may, dùng để khớp với KCS Plan.',
     )
     product_tmpl_id = fields.Many2one(
         'product.template',
@@ -62,13 +68,13 @@ class SqcKioskDevice(models.Model):
     )
     active = fields.Boolean(string='Đang hoạt động', default=True)
 
-    @api.depends('display_id', 'display_id.slug')
+    @api.depends('device_uid')
     def _compute_kiosk_url(self):
         base_url = self.env['ir.config_parameter'].sudo().get_param('web.base.url')
         for record in self:
             record.kiosk_url = (
-                f'{base_url}/kcs-kiosk/{record.display_id.slug}'
-                if base_url and record.display_id and record.display_id.slug
+                f'{base_url}/kcs-kiosk/{record.device_uid}'
+                if base_url and record.device_uid
                 else False
             )
 
@@ -76,12 +82,7 @@ class SqcKioskDevice(models.Model):
         (
             'device_uid_uniq',
             'unique(device_uid)',
-            'Device UID phải là duy nhất.',
-        ),
-        (
-            'display_uniq',
-            'unique(display_id)',
-            'Mỗi Screen Builder Display chỉ được gắn với một kiosk.',
+            'UUID kiosk phải là duy nhất.',
         ),
     ]
 

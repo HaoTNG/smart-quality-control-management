@@ -6,12 +6,13 @@
         <field name="arch" type="xml">
             <list string="KCS Kiosk Devices">
                 <field name="name"/>
-                <field name="device_uid"/>
-                <field name="display_id"/>
-                <field name="factory_id"/>
-                <field name="line_id"/>
+                <field name="device_uid" readonly="1"/>
+                <field name="factory_id" options="{'no_create': True}"/>
+                <field name="line_id" options="{'no_create': True}"/>
                 <field name="product_tmpl_id"/>
                 <field name="product_id"/>
+                <field name="location"/>
+                <field name="setup_state"/>
                 <field name="active"/>
             </list>
         </field>
@@ -29,22 +30,25 @@
                         <h1><field name="name" placeholder="Tablet KCS Line 01"/></h1>
                     </div>
                     <group>
-                        <group string="Device">
-                            <field name="device_uid"/>
-                            <field name="display_id" options="{'no_create': True}"/>
+                        <group string="Thiết bị">
+                            <field name="device_uid" readonly="1"/>
                             <field name="kiosk_url" widget="CopyClipboardURL" readonly="1"/>
                             <field name="active"/>
+                            <field name="backend_url"/>
+                            <field name="auth_code" password="True"/>
+                            <field name="location"/>
+                            <field name="setup_state"/>
                         </group>
                         <group string="KCS Context">
-                            <field name="factory_id"/>
-                            <field name="line_id"/>
+                            <field name="factory_id" options="{'no_create': True}"/>
+                            <field name="line_id" options="{'no_create': True}"/>
                             <field name="product_tmpl_id"/>
                             <field name="product_id" options="{'no_create': True}"/>
                         </group>
                     </group>
                     <div class="alert alert-info" role="alert">
-                        Kiosk này chỉ hiển thị dữ liệu KCS read-only. Thao tác tạo result,
-                        ghi lỗi và PASS/FAIL sẽ được bổ sung ở phase sau.
+                        Kiosk KCS sử dụng giao diện hardcode theo workflow BA; không sử dụng Screen Builder.
+                        Hỗ trợ login, quét RFID, checklist PASS/FAIL, Repair, Re-KCS và lịch sử.
                     </div>
                 </sheet>
             </form>
@@ -57,10 +61,15 @@
         <field name="view_mode">list,form</field>
     </record>
 
+    <menuitem id="menu_t4_sqc_kios_root"
+              name="SQC Kiosk"
+              sequence="55"
+              groups="group_t4_sqc_kcs_manager"/>
+
     <menuitem id="menu_t4_sqc_kiosk_device"
               name="Kiosk Devices"
-              parent="t4_sqc.menu_t4_sqc_kcs"
+              parent="menu_t4_sqc_kios_root"
               action="action_t4_sqc_kiosk_device"
-              sequence="40"
-              groups="t4_sqc.group_t4_sqc_user"/>
+              sequence="10"
+              groups="group_t4_sqc_kcs_manager"/>
 </odoo>

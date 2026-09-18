@@ -1,20 +1,22 @@
 {
     'name': 'SQC Kiosk',
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.2.0',
     'category': 'Quality',
-    'summary': 'Read-only KCS workspace for configured kiosk devices',
+    'summary': 'Hardcoded KCS kiosk interface for SQC inspection workflow',
     'description': """
-SQC Kiosk provides a read-only, touch-friendly KCS workspace. It reuses
-screen_builder display sessions and field configuration while aggregating
-KCS plan, document, checklist, defect, and result information.
+SQC Kiosk provides a dedicated hardcoded KCS terminal interface.
+It does not depend on Screen Builder. The UI is implemented directly with
+Odoo HTTP/QWeb, JavaScript and SCSS while KCS data remains dynamic.
     """,
     'author': 'T4TEK',
     'license': 'LGPL-3',
     'depends': [
         'base',
         'web',
+        'website',
         't4_sqc',
-        'screen_builder',
+        'hr',
+        'stock',
     ],
     'data': [
         'security/sqc_kiosk_security.xml',

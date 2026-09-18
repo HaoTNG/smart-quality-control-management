@@ -1,2 +1,5 @@
 id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
-access_t4_sqc_kiosk_device_manager,t4.sqc.kiosk.device manager,model_t4_sqc_kiosk_device,t4_sqc.group_t4_sqc_user,1,1,1,1
+access_t4_sqc_kiosk_device_user,t4.sqc.kiosk.device.user,model_t4_sqc_kiosk_device,t4_sqc_kios.group_t4_sqc_kcs_employee,1,0,0,0
+access_t4_sqc_kiosk_device_manager,t4.sqc.kiosk.device.manager,model_t4_sqc_kiosk_device,t4_sqc_kios.group_t4_sqc_kcs_manager,1,1,1,1
+access_t4_sqc_repair_task_employee,t4.sqc.repair.task.employee,model_t4_sqc_repair_task,t4_sqc_kios.group_t4_sqc_repair_employee,1,0,0,0
+access_t4_sqc_repair_task_manager,t4.sqc.repair.task.manager,model_t4_sqc_repair_task,t4_sqc_kios.group_t4_sqc_kcs_manager,1,1,1,1
