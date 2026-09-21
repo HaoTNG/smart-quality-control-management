@@ -1,510 +1,596 @@
-(() => {
+(function () {
     'use strict';
 
     function initKiosk() {
         const root = document.querySelector('#sqc_kiosk_root');
-        if (!root) {
-            console.error('SQC Kiosk: không tìm thấy #sqc_kiosk_root');
-            return;
-        }
+        if (!root) return;
 
         const deviceUid = root.dataset.deviceUid;
-    const state = {
-        context: null,
-        item: null,
-        active: 'home',
-        employee: null,
-        repairEmployee: null,
-        pendingResult: null,
-    };
+        const state = {
+            employee: null,
+            context: null,
+            inspection: null,
+            locked: true,
+            busy: false,
+            activeCheckId: null,
+            selectedCheckIds: new Set(),
+        };
 
-    const esc = (v) => String(v ?? '')
-        .replaceAll('&', '&amp;').replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');
+        const esc = (value) => String(value ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
 
-    const post = async (url, data = {}) => {
-        const body = new URLSearchParams();
-        Object.entries(data).forEach(([k, v]) => {
-            if (typeof v === 'object' && v !== null) v = JSON.stringify(v);
-            body.append(k, v ?? '');
-        });
-        const r = await fetch(url, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-            body,
-        });
-        const payload = await r.json();
-        if (!r.ok || payload.error) throw new Error(payload.error || 'Request failed');
-        return payload;
-    };
+        const post = async (url, body = {}) => {
+            const response = await fetch(url, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(body),
+            });
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok || payload.error) {
+                throw new Error(payload.error || 'Không thể thực hiện yêu cầu.');
+            }
+            return payload;
+        };
 
-    const get = async (url) => {
-        const r = await fetch(url, {credentials: 'same-origin'});
-        const payload = await r.json();
-        if (!r.ok || payload.error) throw new Error(payload.error || 'Request failed');
-        return payload;
-    };
+        const get = async (url) => {
+            const response = await fetch(url, {credentials: 'same-origin'});
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok || payload.error) {
+                throw new Error(payload.error || 'Không thể tải dữ liệu.');
+            }
+            return payload;
+        };
 
-    const api = (path) => `/api/kcs-kiosk${path}`;
+        const api = (path) => `/api/kcs-kiosk${path}`;
 
-    function shell(title, body, actions = '') {
-        root.innerHTML = `
-            <main class="sqc-kiosk-app">
-                <header class="sqc-kiosk-header">
-                    <div class="sqc-kiosk-brand">
-                        <div class="sqc-kiosk-eyebrow">SQC KCS</div>
-                        <h1>${esc(title)}</h1>
+        function shell(body, actions = '') {
+            root.innerHTML = `
+                <main class="sqc-kiosk-app">
+                    <header class="sqc-kiosk-header">
+                        <div class="sqc-kiosk-brand">
+                            <span class="sqc-kiosk-eyebrow">SQC KCS</span>
+                            <strong>${esc(state.employee?.name || '')}</strong>
+                        </div>
+                        <div class="sqc-kiosk-header-actions">${actions}</div>
+                    </header>
+                    ${body}
+                </main>`;
+        }
+
+        function headerActions() {
+            return `<button id="logout" class="sqc-kiosk-outline">Đăng xuất</button>`;
+        }
+
+        function bindLogout() {
+            document.querySelector('#logout')?.addEventListener('click', async () => {
+                try {
+                    await post(api(`/logout/${encodeURIComponent(deviceUid)}`));
+                } finally {
+                    state.employee = null;
+                    state.context = null;
+                    state.inspection = null;
+                    state.locked = true;
+                    state.activeCheckId = null;
+                    state.selectedCheckIds.clear();
+                    renderLogin();
+                }
+            });
+        }
+
+        function dateText(value) {
+            if (!value) return '-';
+            return String(value).replace('T', ' ').replace('Z', '');
+        }
+
+        function renderSetup() {
+            const context = state.context || {};
+            const kiosk = context.kiosk || {};
+            shell(`
+                <section class="sqc-kiosk-card sqc-kiosk-login-card">
+                    <h2>THIẾT LẬP KIOSK</h2>
+                    <p class="sqc-kiosk-muted">Thiết bị này chưa được kết nối với Backend.</p>
+                    <label>URL Backend</label>
+                    <input id="backend_url" value="${esc(location.origin)}"/>
+                    <label>Mã xác thực</label>
+                    <input id="auth_code" type="password"/>
+                    <label>UUID</label>
+                    <div class="sqc-kiosk-readonly">${esc(kiosk.uuid || deviceUid)}</div>
+                    <button id="connect_btn" class="sqc-kiosk-primary sqc-kiosk-big-button">KẾT NỐI</button>
+                    <div id="setup_msg" class="sqc-kiosk-message"></div>
+                </section>`);
+            document.querySelector('#connect_btn').onclick = async () => {
+                const message = document.querySelector('#setup_msg');
+                try {
+                    message.textContent = 'Đang kết nối...';
+                    await post(api(`/setup/${encodeURIComponent(deviceUid)}`), {
+                        backend_url: document.querySelector('#backend_url').value,
+                        auth_code: document.querySelector('#auth_code').value,
+                    });
+                    await loadContext();
+                    renderLogin();
+                } catch (error) {
+                    message.textContent = error.message;
+                }
+            };
+        }
+
+        function renderLogin() {
+            shell(`
+                <section class="sqc-kiosk-card sqc-kiosk-login-card">
+                    <div class="sqc-kiosk-login-title">NHÂN VIÊN KCS LOGIN</div>
+                    <label>Mã nhân viên</label>
+                    <input id="employee_code" autocomplete="username" autofocus placeholder="Mã nhân viên"/>
+                    <label>Mật khẩu</label>
+                    <input id="password" type="password" autocomplete="current-password" placeholder="Mật khẩu"/>
+                    <button id="login" class="sqc-kiosk-primary sqc-kiosk-big-button">ĐĂNG NHẬP</button>
+                    <div id="login_msg" class="sqc-kiosk-message"></div>
+                </section>`);
+            const submit = async () => {
+                const message = document.querySelector('#login_msg');
+                try {
+                    message.textContent = 'Đang đăng nhập...';
+                    const payload = await post(api(`/login/${encodeURIComponent(deviceUid)}`), {
+                        code: document.querySelector('#employee_code').value.trim(),
+                        password: document.querySelector('#password').value,
+                    });
+                    state.employee = payload.employee;
+                    state.context = payload.context;
+                    state.inspection = null;
+                    state.locked = true;
+                    state.activeCheckId = null;
+                    state.selectedCheckIds.clear();
+                    renderInspectionScreen();
+                } catch (error) {
+                    message.textContent = error.message;
+                }
+            };
+            document.querySelector('#login').onclick = submit;
+            document.querySelector('#password').onkeydown = (event) => {
+                if (event.key === 'Enter') submit();
+            };
+        }
+
+        function currentChecks() {
+            const inspection = state.inspection;
+            if (!inspection) return [];
+            const phase = (inspection.phases || []).find(
+                (item) => item.id === inspection.current_phase_id
+            );
+            return phase?.checks || [];
+        }
+
+        function groupedChecks(checks) {
+            const groups = new Map();
+            checks.forEach((check) => {
+                const key = check.category?.id || check.category_id || 'other';
+                if (!groups.has(key)) {
+                    groups.set(key, {
+                        name: check.category?.name || check.category || 'LỖI KHÁC',
+                        checks: [],
+                    });
+                }
+                groups.get(key).checks.push(check);
+            });
+            return [...groups.values()];
+        }
+
+        function documentImageUrl() {
+            return state.context?.document?.image_url ||
+                state.context?.documents?.[0]?.image_url || '';
+        }
+
+        function markerData() {
+            return currentChecks().flatMap((check) => {
+                if (check.result !== 'fail') return [];
+                const points = Array.isArray(check.location_points) ? check.location_points : [];
+                return points.map((point, index) => ({
+                    checkId: check.id,
+                    defectName: check.defect?.name || 'Lỗi',
+                    x: Number(point.x),
+                    y: Number(point.y),
+                    index,
+                })).filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y));
+            });
+        }
+
+        function markerHtml(marker) {
+            return `<button class="sqc-canvas-marker" style="left:${marker.x}%;top:${marker.y}%;"
+                title="${esc(marker.defectName)}" data-marker-check-id="${esc(marker.checkId)}">×</button>`;
+        }
+
+        function renderProductCanvas() {
+            const imageUrl = documentImageUrl();
+            const markers = markerData();
+            if (!imageUrl) {
+                return `<div class="sqc-product-canvas no-image">
+                    <div class="sqc-product-image-empty">
+                        <strong>Chưa có hình ảnh sản phẩm</strong>
+                        <span>Hãy mở Tài liệu KCS và thêm Hình ảnh sản phẩm.</span>
                     </div>
-                    <div class="sqc-kiosk-header-actions">${actions}</div>
-                </header>
-                ${body}
-            </main>`;
-    }
-
-    function dateText(value) {
-        if (!value) return '-';
-        return String(value).replace('T', ' ').replace(':00Z', '');
-    }
-
-    function renderSetup() {
-        const k = state.context.kiosk;
-        shell('SETUP KIOSK', `
-            <section class="sqc-kiosk-card sqc-kiosk-login-card">
-                <h2>THIẾT LẬP KIOSK</h2>
-                <p class="sqc-kiosk-muted">Thiết bị này chưa được kết nối với Backend.</p>
-                <label>URL Backend</label>
-                <input id="backend_url" value="${esc(k.backend_url || location.origin)}" placeholder="http://localhost:8069"/>
-                <label>Mã xác thực</label>
-                <input id="auth_code" type="password" placeholder="Nhập mã xác thực"/>
-                <label>UUID</label>
-                <div class="sqc-kiosk-readonly">${esc(k.uuid)}</div>
-                <button class="sqc-kiosk-primary sqc-kiosk-big-button" id="connect_btn">KẾT NỐI</button>
-                <div id="setup_msg" class="sqc-kiosk-message"></div>
-            </section>`);
-        document.querySelector('#connect_btn').onclick = async () => {
-            const msg = document.querySelector('#setup_msg');
-            msg.textContent = 'Đang kết nối...';
-            try {
-                await post(api(`/setup/${encodeURIComponent(deviceUid)}`), {
-                    backend_url: document.querySelector('#backend_url').value,
-                    auth_code: document.querySelector('#auth_code').value,
-                });
-                state.context.kiosk.setup_state = 'connected';
-                renderLogin();
-            } catch (e) {
-                msg.textContent = `Failed: ${e.message}`;
+                </div>`;
             }
-        };
-    }
-
-    function renderLogin() {
-        shell('NHÂN VIÊN KCS LOGIN', `
-            <section class="sqc-kiosk-card sqc-kiosk-login-card">
-                <div class="sqc-kiosk-login-title">NHÂN VIÊN KCS LOGIN</div>
-                <label>Mã nhân viên</label>
-                <input id="employee_code" autocomplete="username" autofocus placeholder="Mã nhân viên"/>
-                <label>Mật khẩu</label>
-                <input id="password" type="password" autocomplete="current-password" placeholder="Mật khẩu"/>
-                <button class="sqc-kiosk-primary sqc-kiosk-big-button" id="login">ĐĂNG NHẬP</button>
-                <button class="sqc-kiosk-scan-button" id="card_login" title="Quét thẻ nhân viên">▣</button>
-                <div id="login_msg" class="sqc-kiosk-message"></div>
-            </section>`);
-
-        document.querySelector('#login').onclick = async () => {
-            try {
-                const p = await post(api(`/login/${encodeURIComponent(deviceUid)}`), {
-                    employee_code: document.querySelector('#employee_code').value,
-                    password: document.querySelector('#password').value,
-                });
-                state.employee = p.employee;
-                await loadContext();
-                state.active = 'home';
-                renderHome();
-            } catch (e) {
-                document.querySelector('#login_msg').textContent = e.message;
-            }
-        };
-
-        document.querySelector('#card_login').onclick = async () => {
-            const code = prompt('Quét thẻ nhân viên hoặc nhập mã thẻ');
-            if (!code) return;
-            try {
-                const p = await post(api(`/login-card/${encodeURIComponent(deviceUid)}`), {card_code: code});
-                state.employee = p.employee;
-                await loadContext();
-                state.active = 'home';
-                renderHome();
-            } catch (e) {
-                document.querySelector('#login_msg').textContent = e.message;
-            }
-        };
-    }
-
-    function commonHeaderActions() {
-        return `
-            <div class="sqc-kiosk-user-box">
-                <span>${esc(state.employee?.name || '')}</span>
-                <button id="logout" class="sqc-kiosk-outline">Đăng xuất</button>
+            return `<div id="product_canvas" class="sqc-product-canvas">
+                <img id="product_image" src="${esc(imageUrl)}" alt="Hình ảnh sản phẩm KCS" draggable="false"/>
+                <div class="sqc-canvas-markers">${markers.map(markerHtml).join('')}</div>
+                <div class="sqc-canvas-hint">Chọn một lỗi bên trái, sau đó bấm vào vị trí lỗi trên áo</div>
             </div>`;
-    }
-
-    function bindLogout() {
-        document.querySelector('#logout')?.addEventListener('click', async () => {
-            await post(api(`/logout/${encodeURIComponent(deviceUid)}`));
-            state.employee = null;
-            state.item = null;
-            state.context = null;
-            state.active = 'home';
-            state.repairEmployee = null;
-            await loadContext();
-            renderLogin();
-        });
-    }
-
-    function renderHome() {
-        const c = state.context;
-        const k = c.kiosk;
-        const plan = c.plan;
-        shell('KCS001', `
-            <section class="sqc-kiosk-device-card">
-                <div class="sqc-kiosk-section-title">THIẾT BỊ</div>
-                <div class="sqc-kiosk-info-grid">
-                    <div><span>UUID</span><b>${esc(k.uuid)}</b></div>
-                    <div><span>Vị trí</span><b>${esc(k.location || '-')}</b></div>
-                    <div><span>Chuyền</span><b>${esc(c.device.line || '-')}</b></div>
-                    <div><span>Nhà xưởng</span><b>${esc(c.device.factory || '-')}</b></div>
-                </div>
-            </section>
-
-            <section class="sqc-kiosk-device-card">
-                <div class="sqc-kiosk-section-title">KẾ HOẠCH KCS</div>
-                <div class="sqc-kiosk-plan-box">
-                    <b>${esc(plan?.name || 'Chưa có kế hoạch')}</b>
-                    <span>${esc(dateText(plan?.date_start))} → ${esc(dateText(plan?.date_end))}</span>
-                </div>
-            </section>
-
-            <section class="sqc-kiosk-device-card">
-                <div class="sqc-kiosk-section-title">SẢN PHẨM</div>
-                <div class="sqc-kiosk-product-box">${esc(k.product_name || k.product_tmpl_name || '-')}</div>
-            </section>
-
-            <section class="sqc-kiosk-home-actions">
-                <button id="scan_product" class="sqc-kiosk-primary sqc-kiosk-big-button">QUÉT TAG TRÊN SẢN PHẨM</button>
-                <button id="history_btn" class="sqc-kiosk-secondary sqc-kiosk-big-button">LỊCH SỬ KCS</button>
-                <button id="repair_btn" class="sqc-kiosk-secondary sqc-kiosk-big-button">SỬA CHỮA</button>
-            </section>`, commonHeaderActions());
-
-        bindLogout();
-        document.querySelector('#scan_product').onclick = () => renderScan();
-        document.querySelector('#history_btn').onclick = () => renderHistory();
-        document.querySelector('#repair_btn').onclick = () => renderRepairLogin();
-    }
-
-    function renderScan() {
-        shell('QUÉT TAG TRÊN SẢN PHẨM', `
-            <section class="sqc-kiosk-scan-screen">
-                <div class="sqc-kiosk-rfid-icon">╱╱╱╱╱╱</div>
-                <div class="sqc-kiosk-section-title">QUÉT TAG TRÊN SẢN PHẨM</div>
-                <input id="rfid_tid" class="sqc-kiosk-rfid-input" autofocus placeholder="Đặt con trỏ và quét RFID TID"/>
-                <button id="scan_btn" class="sqc-kiosk-primary sqc-kiosk-big-button">QUÉT</button>
-                <button id="scan_back" class="sqc-kiosk-secondary">Quay lại</button>
-                <div id="scan_msg" class="sqc-kiosk-message"></div>
-            </section>`, commonHeaderActions());
-        bindLogout();
-        document.querySelector('#scan_btn').onclick = doScan;
-        document.querySelector('#scan_back').onclick = renderHome;
-        document.querySelector('#rfid_tid').onkeydown = e => {
-            if (e.key === 'Enter') doScan();
-        };
-    }
-
-    function groupedLines(lines) {
-        const groups = new Map();
-        lines.forEach(line => {
-            const key = line.category?.id || `line-${line.id}`;
-            if (!groups.has(key)) groups.set(key, {
-                name: line.category?.name || 'LỖI KHÁC',
-                lines: [],
-            });
-            groups.get(key).lines.push(line);
-        });
-        return [...groups.values()];
-    }
-
-    function renderInspection() {
-        const c = state.context;
-        const lines = c.document?.lines || [];
-        const groups = groupedLines(lines);
-        const status = state.item?.status === 'ready_re_kcs' ? 'KCS LẦN 2 - RE-KCS' : 'THỰC HIỆN KCS';
-        shell(status, `
-            <section class="sqc-kiosk-inspection-head">
-                <div><span>Sản phẩm:</span><b>${esc(state.item.product_name)}</b></div>
-                <div><span>Serial:</span><b>${esc(state.item.rfid_tid)}</b></div>
-                <div><span>RFID TID:</span><b>${esc(state.item.rfid_tid)}</b></div>
-                <div><span>Thời gian bắt đầu:</span><b id="inspection_start">${new Date().toLocaleTimeString('vi-VN', {hour: '2-digit', minute: '2-digit'})}</b></div>
-            </section>
-
-            <section class="sqc-kiosk-inspection-layout">
-                <div class="sqc-kiosk-checklist-panel">
-                    ${groups.length ? groups.map(group => `
-                        <div class="sqc-kiosk-category">
-                            <div class="sqc-kiosk-category-title">${esc(group.name)}</div>
-                            ${group.lines.map(line => `
-                                <label class="sqc-kiosk-check-row">
-                                    <input type="checkbox" data-defect="${line.defect?.id || ''}" data-line-id="${line.id}"/>
-                                    <span>${esc(line.defect?.name || 'Lỗi')}</span>
-                                </label>
-                                <div class="sqc-kiosk-defect-detail" data-detail="${line.defect?.id || ''}" hidden>
-                                    <input data-location placeholder="Vị trí phát hiện" value="${esc(line.location || '')}"/>
-                                    <input data-quantity type="number" min="1" value="1" placeholder="Số lượng"/>
-                                    <textarea data-description placeholder="Mô tả lỗi"></textarea>
-                                    <input data-image type="file" accept="image/*" capture="environment"/>
-                                </div>`).join('')}
-                        </div>`).join('') : '<p class="sqc-kiosk-muted">Kế hoạch chưa có checklist.</p>'}
-                </div>
-
-                <aside class="sqc-kiosk-evidence-panel">
-                    <div class="sqc-kiosk-evidence-placeholder">ẢNH LỖI</div>
-                    <p>+ Đính dấu X vị trí lỗi</p>
-                </aside>
-            </section>
-
-            <section class="sqc-kiosk-inspection-footer">
-                <button id="inspection_back" class="sqc-kiosk-secondary">Quay lại</button>
-                <button id="inspection_done" class="sqc-kiosk-primary sqc-kiosk-big-button">HOÀN TẤT</button>
-                <div id="submit_msg" class="sqc-kiosk-message"></div>
-            </section>`, commonHeaderActions());
-
-        bindLogout();
-        document.querySelectorAll('[data-defect]').forEach(cb => cb.onchange = () => {
-            const detail = document.querySelector(`[data-detail="${cb.dataset.defect}"]`);
-            if (detail) detail.hidden = !cb.checked;
-        });
-        document.querySelector('#inspection_back').onclick = renderScan;
-        document.querySelector('#inspection_done').onclick = () => confirmSubmit();
-    }
-
-    async function fileData(input) {
-        if (!input?.files?.[0]) return '';
-        return new Promise(resolve => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result);
-            reader.readAsDataURL(input.files[0]);
-        });
-    }
-
-    async function collectDefects() {
-        const rows = [...document.querySelectorAll('.sqc-kiosk-check-row')];
-        const result = [];
-        for (const row of rows) {
-            const checkbox = row.querySelector('[data-defect]');
-            if (!checkbox.checked) continue;
-            const detail = document.querySelector(`[data-detail="${checkbox.dataset.defect}"]`);
-            result.push({
-                defect_id: Number(checkbox.dataset.defect),
-                location: detail?.querySelector('[data-location]')?.value || '',
-                quantity: Number(detail?.querySelector('[data-quantity]')?.value || 1),
-                description: detail?.querySelector('[data-description]')?.value || '',
-                image_data: await fileData(detail?.querySelector('[data-image]')),
-            });
         }
-        return result;
-    }
 
-    function showConfirmModal(onConfirm) {
-        const modal = document.createElement('div');
-        modal.className = 'sqc-kiosk-modal-backdrop';
-        modal.innerHTML = `
-            <div class="sqc-kiosk-modal">
-                <h3>XÁC NHẬN HOÀN TẤT</h3>
-                <p>Bạn có chắc chắn xác nhận hoàn tất không?</p>
-                <div class="sqc-kiosk-modal-actions">
-                    <button class="sqc-kiosk-secondary" data-cancel>Quay lại</button>
-                    <button class="sqc-kiosk-primary" data-confirm>Xác nhận</button>
-                </div>
-            </div>`;
-        document.body.appendChild(modal);
-        modal.querySelector('[data-cancel]').onclick = () => modal.remove();
-        modal.querySelector('[data-confirm]').onclick = async () => {
-            modal.querySelector('[data-confirm]').disabled = true;
-            try {
-                await onConfirm();
-                modal.remove();
-            } catch (e) {
-                modal.querySelector('.sqc-kiosk-modal p').textContent = e.message;
-                modal.querySelector('[data-confirm]').disabled = false;
-            }
-        };
-    }
+        function renderInspectionScreen(message = '') {
+            const locked = state.locked || !state.inspection;
+            const checks = currentChecks();
+            const groups = groupedChecks(checks);
+            const product = state.context?.product || {};
+            const plan = state.context?.plan || {};
+            const phase = state.inspection
+                ? (state.inspection.phases || []).find((item) => item.id === state.inspection.current_phase_id)
+                : null;
+            const statusText = locked ? 'Kiểm tra đường chỉ' : (phase?.phase?.name || 'Kiểm tra đường chỉ');
+            const selectedCheck = checks.find((check) => Number(check.id) === Number(state.activeCheckId));
 
-    async function confirmSubmit() {
-        showConfirmModal(async () => {
-            const defects = await collectDefects();
-            const result = defects.length ? 'fail' : 'pass';
-            const p = await post(api(`/submit/${encodeURIComponent(deviceUid)}`), {
-                tid: state.item.rfid_tid,
-                overall_result: result,
-                defects,
-            });
-            state.item = null;
-            await loadContext();
-            renderResult(p.result, result);
-        });
-    }
+            shell(`
+                <section class="sqc-kiosk-workspace ${locked ? 'is-locked' : 'is-unlocked'}">
+                    <div class="sqc-kiosk-workspace-top">
+                        <div class="sqc-kiosk-process-title">
+                            <span>${esc(statusText)}</span>
+                            ${!locked ? `<strong>${esc(product.variant_name || product.template_name || '')}</strong>` : ''}
+                        </div>
+                        <div class="sqc-kiosk-rfid-box">
+                            <input id="rfid_input" autocomplete="off" placeholder="TEST-RFID-001"/>
+                            <button id="rfid_button" class="sqc-kiosk-primary">
+                                ${locked ? 'QUÉT RFID' : 'QUÉT RFID LẦN 2 / LƯU'}
+                            </button>
+                        </div>
+                    </div>
 
-    function renderResult(result, outcome) {
-        const label = outcome === 'fail' ? 'FAIL' : 'PASS';
-        const message = outcome === 'fail'
-            ? 'KCS FAIL. Sản phẩm đã được tạo Repair Task và chờ sửa chữa.'
-            : 'KCS PASS. Sản phẩm hoàn tất kiểm tra.';
-        shell(label, `
-            <section class="sqc-kiosk-result-screen">
-                <div class="sqc-kiosk-result-badge ${outcome === 'fail' ? 'fail' : 'pass'}">${label}</div>
-                <h2>${esc(result?.name || '')}</h2>
-                <p>${esc(message)}</p>
-                <button id="result_back" class="sqc-kiosk-primary sqc-kiosk-big-button">QUAY VỀ QUÉT SẢN PHẨM</button>
-            </section>`, commonHeaderActions());
-        bindLogout();
-        document.querySelector('#result_back').onclick = renderScan;
-    }
+                    ${!locked ? `
+                    <div class="sqc-kiosk-inspection-meta">
+                        <span>Sản phẩm: <b>${esc(product.variant_name || product.template_name || '-')}</b></span>
+                        <span>RFID: <b>${esc(state.inspection.serial_number || '-')}</b></span>
+                        <span>Bắt đầu: <b>${esc(dateText(state.inspection.date_start))}</b></span>
+                        <span>Kế hoạch: <b>${esc(plan.name || '-')}</b></span>
+                    </div>` : ''}
 
-    async function doScan() {
-        const tid = document.querySelector('#rfid_tid')?.value.trim();
-        const msg = document.querySelector('#scan_msg');
-        if (!tid) return;
-        try {
-            const p = await post(api(`/scan/${encodeURIComponent(deviceUid)}`), {tid});
-            state.item = p.item;
-            state.context = p.context;
-            renderInspection();
-        } catch (e) {
-            if (msg) msg.textContent = e.message;
+                    <div class="sqc-kiosk-inspection-layout">
+                        <section class="sqc-kiosk-checklist-panel">
+                            <div class="sqc-kiosk-panel-heading">
+                                <div class="sqc-kiosk-panel-title">DANH SÁCH LỖI</div>
+                                <span>Tick lỗi nếu phát hiện</span>
+                            </div>
+                            ${groups.length ? groups.map((group) => `
+                                <div class="sqc-kiosk-category">
+                                    <div class="sqc-kiosk-category-title">${esc(group.name)}</div>
+                                    ${group.checks.map((check) => {
+                                        const checked = check.result === 'fail' || state.selectedCheckIds.has(Number(check.id));
+                                        const active = Number(state.activeCheckId) === Number(check.id);
+                                        return `
+                                            <div class="sqc-kiosk-check-row ${checked ? 'is-checked' : ''} ${active ? 'is-active' : ''} ${locked ? 'disabled' : ''}"
+                                                 data-check-row="${esc(check.id || '')}">
+                                                <input type="checkbox"
+                                                       data-check-id="${esc(check.id || '')}"
+                                                       ${checked ? 'checked' : ''}
+                                                       ${locked ? 'disabled' : ''}/>
+                                                <button type="button" class="sqc-kiosk-check-label" data-select-check="${esc(check.id || '')}">
+                                                    <b>${esc(check.defect?.name || check.name || 'Lỗi')}</b>
+                                                </button>
+                                            </div>`;
+                                    }).join('')}
+                                </div>`).join('') : '<p class="sqc-kiosk-muted">Quy trình KCS chưa có tick box.</p>'}
+                            <div class="sqc-kiosk-active-defect">
+                                ${selectedCheck ? `Đang đánh dấu: <b>${esc(selectedCheck.defect?.name || 'Lỗi')}</b>` : 'Chọn lỗi ở bên trái để bắt đầu đánh dấu vị trí.'}
+                            </div>
+                        </section>
+
+                        <aside class="sqc-kiosk-shirt-panel">
+                            <div class="sqc-kiosk-panel-heading">
+                                <div class="sqc-kiosk-panel-title">VỊ TRÍ KIỂM TRA</div>
+                                <span>Nhấn vào vị trí trên áo để đánh dấu lỗi</span>
+                            </div>
+                            ${renderProductCanvas()}
+                        </aside>
+                    </div>
+
+                    <div class="sqc-kiosk-workspace-footer">
+                        <div id="kiosk_message" class="sqc-kiosk-message">${esc(message)}</div>
+                        <button id="finish_button" class="sqc-kiosk-primary sqc-kiosk-big-button" ${locked ? 'disabled' : ''}>HOÀN TẤT CÔNG ĐOẠN</button>
+                    </div>
+                </section>`, headerActions());
+
+            bindLogout();
+            bindChecks();
+            bindCanvas();
+            document.querySelector('#rfid_button').onclick = () => handleRfid();
+            document.querySelector('#rfid_input').onkeydown = (event) => {
+                if (event.key === 'Enter') handleRfid();
+            };
+            document.querySelector('#finish_button').onclick = () => finishPhase();
         }
-    }
 
-    async function renderHistory() {
-        shell('LỊCH SỬ KCS', `
-            <section class="sqc-kiosk-history-screen">
-                <div class="sqc-kiosk-history-toolbar">
-                    <input id="history_q" placeholder="RFID / Product Item"/>
-                    <button id="history_search" class="sqc-kiosk-primary">TÌM KIẾM</button>
-                    <button id="history_back" class="sqc-kiosk-secondary">Quay lại</button>
-                </div>
-                <div id="history_list"></div>
-            </section>`, commonHeaderActions());
-        bindLogout();
-        document.querySelector('#history_back').onclick = renderHome;
-        const run = async () => {
-            const q = document.querySelector('#history_q').value;
-            const p = await get(api(`/history/${encodeURIComponent(deviceUid)}?q=${encodeURIComponent(q)}`));
-            document.querySelector('#history_list').innerHTML = p.results.length
-                ? p.results.map(r => `
-                    <article class="sqc-kiosk-history-card">
-                        <div><b>${esc(r.serial_number || r.name)}</b><span>${esc(r.name)}</span></div>
-                        <div><b>${esc(r.overall_result)}</b><span>${esc(dateText(r.inspect_time))}</span></div>
-                        <div><span>Nhân viên</span><b>${esc(r.inspector)}</b></div>
-                        <div><span>Lỗi</span><b>${esc(r.defect_count)}</b></div>
-                    </article>`).join('')
-                : '<p class="sqc-kiosk-muted">Không có lịch sử.</p>';
-        };
-        document.querySelector('#history_search').onclick = () => run().catch(e => document.querySelector('#history_list').textContent = e.message);
-        await run().catch(e => document.querySelector('#history_list').textContent = e.message);
-    }
+        function checkById(id) {
+            return currentChecks().find((check) => Number(check.id) === Number(id));
+        }
 
-    function renderRepairLogin() {
-        shell('NHÂN VIÊN REPAIR LOGIN', `
-            <section class="sqc-kiosk-card sqc-kiosk-login-card">
-                <div class="sqc-kiosk-login-title">NHÂN VIÊN REPAIR LOGIN</div>
-                <label>Mã nhân viên</label>
-                <input id="repair_code" autocomplete="username" autofocus/>
-                <label>Mật khẩu</label>
-                <input id="repair_password" type="password" autocomplete="current-password"/>
-                <button id="repair_login" class="sqc-kiosk-primary sqc-kiosk-big-button">ĐĂNG NHẬP</button>
-                <button id="repair_back" class="sqc-kiosk-secondary">Quay lại</button>
-                <div id="repair_login_msg" class="sqc-kiosk-message"></div>
-            </section>`);
-        document.querySelector('#repair_back').onclick = renderHome;
-        document.querySelector('#repair_login').onclick = async () => {
-            try {
-                const p = await post(api(`/repair/login/${encodeURIComponent(deviceUid)}`), {
-                    employee_code: document.querySelector('#repair_code').value,
-                    password: document.querySelector('#repair_password').value,
-                });
-                state.repairEmployee = p.employee;
-                renderRepair();
-            } catch (e) {
-                document.querySelector('#repair_login_msg').textContent = e.message;
-            }
-        };
-    }
-
-    async function renderRepair() {
-        shell('SỬA CHỮA SẢN PHẨM', `
-            <section class="sqc-kiosk-repair-screen">
-                <div id="repair_list">Đang tải danh sách lỗi...</div>
-                <button id="repair_back" class="sqc-kiosk-secondary">Đăng xuất Repair</button>
-            </section>`);
-        document.querySelector('#repair_back').onclick = () => {
-            state.repairEmployee = null;
-            renderHome();
-        };
-        try {
-            const p = await get(api(`/repair/tasks/${encodeURIComponent(deviceUid)}`));
-            const list = document.querySelector('#repair_list');
-            list.innerHTML = p.tasks.length ? p.tasks.map(task => `
-                <article class="sqc-kiosk-repair-card">
-                    <div class="sqc-kiosk-repair-head">
-                        <div><b>${esc(task.name)}</b><span>Serial: ${esc(task.serial_number)}</span></div>
-                        <span>KCS lần 1</span>
-                    </div>
-                    <div class="sqc-kiosk-repair-defects">
-                        ${task.defects.map((d, index) => `
-                            <div class="sqc-kiosk-repair-defect">
-                                <b>Lỗi #${index + 1}</b>
-                                <span>Mã lỗi: ${esc(d.code || '-')}</span>
-                                <span>Lỗi: ${esc(d.name)}</span>
-                                <span>Vị trí: ${esc(d.location || '-')}</span>
-                                <span>${esc(d.note || '')}</span>
-                            </div>`).join('')}
-                    </div>
-                    <button class="sqc-kiosk-primary repair-done" data-task-id="${task.id}">HOÀN TẤT</button>
-                </article>`).join('') : '<p class="sqc-kiosk-muted">Không có Repair Task đang chờ.</p>';
-            document.querySelectorAll('.repair-done').forEach(btn => btn.onclick = () => {
-                showConfirmModal(async () => {
-                    await post(api(`/repair/done/${encodeURIComponent(deviceUid)}/${btn.dataset.taskId}`));
-                    await renderRepair();
+        function bindChecks() {
+            document.querySelectorAll('[data-select-check]').forEach((button) => {
+                button.addEventListener('click', () => {
+                    if (state.locked) return;
+                    state.activeCheckId = Number(button.dataset.selectCheck);
+                    renderInspectionScreen();
                 });
             });
-        } catch (e) {
-            document.querySelector('#repair_list').textContent = e.message;
-        }
-    }
 
-    async function loadContext() {
-        state.context = await get(api(`/context/${encodeURIComponent(deviceUid)}`));
-        if (state.context.operator?.id) state.employee = state.context.operator;
-    }
+            document.querySelectorAll('[data-check-id]').forEach((checkbox) => {
+                checkbox.addEventListener('change', async () => {
+                    if (state.locked || !state.inspection || state.busy) return;
+                    const checkId = Number(checkbox.dataset.checkId);
+                    const check = checkById(checkId);
+                    if (!check) return;
 
-    async function start() {
-        try {
-            root.innerHTML = '<div class="sqc-kiosk-loading">Đang tải màn hình KCS...</div>';
-            await loadContext();
-            if (state.context.kiosk.setup_state !== 'connected') return renderSetup();
-            if (!state.employee) return renderLogin();
-            renderHome();
-        } catch (e) {
-            root.innerHTML = `<section class="sqc-kiosk-error"><h2>Không thể tải KCS</h2><p>${esc(e.message)}</p><button onclick="location.reload()">Thử lại</button></section>`;
+                    if (checkbox.checked) {
+                        state.selectedCheckIds.add(checkId);
+                        state.activeCheckId = checkId;
+                        renderInspectionScreen('Đã chọn lỗi. Bây giờ hãy bấm các vị trí lỗi trên hình chiếc áo.');
+                        return;
+                    }
+
+                    state.selectedCheckIds.delete(checkId);
+                    const message = document.querySelector('#kiosk_message');
+                    try {
+                        await answerCheck(checkId, false, [], message);
+                        if (Number(state.activeCheckId) === checkId) state.activeCheckId = null;
+                        await refreshInspection(true);
+                    } catch (error) {
+                        message.textContent = error.message;
+                    }
+                });
+            });
         }
-    }
+
+        function bindCanvas() {
+            const canvas = document.querySelector('#product_canvas');
+            const image = document.querySelector('#product_image');
+            if (!canvas || !image || state.locked) return;
+
+            canvas.addEventListener('click', async (event) => {
+                if (event.target.closest('.sqc-canvas-marker')) return;
+                const activeId = Number(state.activeCheckId);
+                if (!activeId || !state.selectedCheckIds.has(activeId)) {
+                    const message = document.querySelector('#kiosk_message');
+                    message.textContent = 'Hãy tick và chọn một lỗi trước khi bấm lên hình chiếc áo.';
+                    return;
+                }
+                const check = checkById(activeId);
+                if (!check) return;
+
+                const rect = image.getBoundingClientRect();
+                const x = ((event.clientX - rect.left) / rect.width) * 100;
+                const y = ((event.clientY - rect.top) / rect.height) * 100;
+                if (x < 0 || x > 100 || y < 0 || y > 100) return;
+
+                state.selectedCheckIds.add(activeId);
+                const points = Array.isArray(check.location_points) ? [...check.location_points] : [];
+                points.push({x: Number(x.toFixed(4)), y: Number(y.toFixed(4))});
+                const message = document.querySelector('#kiosk_message');
+                try {
+                    await answerCheck(activeId, true, points, message);
+                    await refreshInspection(true);
+                } catch (error) {
+                    message.textContent = error.message;
+                }
+            });
+        }
+
+        async function answerCheck(checkId, hasDefect, locationPoints, message) {
+            if (state.busy) return;
+            try {
+                state.busy = true;
+                message.textContent = hasDefect ? 'Đang lưu vị trí lỗi...' : 'Đang bỏ ghi nhận lỗi...';
+                await post(api(`/check/${checkId}`), {
+                    kiosk_uuid: deviceUid,
+                    has_defect: hasDefect,
+                    quantity: locationPoints.length,
+                    location: hasDefect
+                        ? locationPoints.map((p) => `(${p.x}%, ${p.y}%)`).join(', ')
+                        : '',
+                    note: '',
+                    image: null,
+                    location_points: locationPoints,
+                });
+            } finally {
+                state.busy = false;
+            }
+        }
+
+        async function refreshInspection(render = true) {
+            const payload = await get(api(`/state/${encodeURIComponent(deviceUid)}`));
+            state.employee = payload.employee;
+            state.inspection = payload.inspection;
+            state.locked = !!payload.locked;
+            if (render) renderInspectionScreen();
+        }
+
+        async function handleRfid() {
+            if (state.busy) return;
+            const input = document.querySelector('#rfid_input');
+            const message = document.querySelector('#kiosk_message');
+            const rfid = input?.value.trim();
+            if (!rfid) {
+                if (message) message.textContent = 'Hãy nhập RFID giả lập, ví dụ TEST-RFID-001.';
+                input?.focus();
+                return;
+            }
+            try {
+                state.busy = true;
+                if (message) message.textContent = 'Đang quét RFID...';
+                const payload = await post(api(`/rfid/${encodeURIComponent(deviceUid)}`), {rfid});
+                if (payload.mode === 'start') {
+                    state.inspection = payload.inspection;
+                    state.locked = false;
+                    state.activeCheckId = null;
+                    renderInspectionScreen(payload.message);
+                } else if (payload.mode === 'repair') {
+                    state.inspection = payload.inspection;
+                    state.locked = false;
+                    renderRepair(payload.task, payload.message);
+                } else if (payload.mode === 'saved') {
+                    renderSaved(payload.result, payload.message);
+                }
+            } catch (error) {
+                if (message) message.textContent = error.message;
+            } finally {
+                state.busy = false;
+            }
+        }
+
+        function selectedChecksWithoutPoints() {
+            return currentChecks().filter((check) =>
+                state.selectedCheckIds.has(Number(check.id)) && check.result === 'pending'
+            );
+        }
+
+        async function finishPhase() {
+            if (state.locked || !state.inspection || state.busy) return;
+            const pendingSelected = selectedChecksWithoutPoints();
+            if (pendingSelected.length) {
+                const message = document.querySelector('#kiosk_message');
+                message.textContent = `Lỗi "${pendingSelected[0].defect?.name || 'đã chọn'}" chưa có vị trí trên áo. Hãy bấm lên hình hoặc bỏ tick.`;
+                return;
+            }
+            const message = document.querySelector('#kiosk_message');
+            try {
+                state.busy = true;
+                message.textContent = 'Đang hoàn tất công đoạn...';
+                const payload = await post(api(`/finish/${state.inspection.id}`), {
+                    kiosk_uuid: deviceUid,
+                });
+                state.inspection = payload.inspection;
+                await refreshInspection(true);
+                const current = state.inspection?.phases?.find(
+                    (item) => item.id === state.inspection.current_phase_id
+                );
+                if (current?.state === 'repair') renderRepair(null, payload.message);
+            } catch (error) {
+                try { await refreshInspection(true); } catch (refreshError) { /* keep original */ }
+                const msg = document.querySelector('#kiosk_message');
+                if (msg) msg.textContent = error.message;
+            } finally {
+                state.busy = false;
+            }
+        }
+
+        function renderRepair(task, message) {
+            const phase = state.inspection?.phases?.find(
+                (item) => item.id === state.inspection.current_phase_id
+            );
+            const failed = phase?.checks?.filter((check) => check.result === 'fail') || [];
+            shell(`
+                <section class="sqc-kiosk-card sqc-kiosk-repair-screen">
+                    <div class="sqc-kiosk-status-label">CHỜ REPAIR</div>
+                    <h2>${esc(phase?.phase?.name || 'Công đoạn KCS')}</h2>
+                    <p>${esc(message || 'Công đoạn có lỗi cần sửa chữa.')}</p>
+                    <div class="sqc-kiosk-category">
+                        <div class="sqc-kiosk-category-title">LỖI CẦN SỬA</div>
+                        ${failed.length ? failed.map((check) => `
+                            <div class="sqc-kiosk-check-row">
+                                <span><b>${esc(check.defect?.name || 'Lỗi')}</b><small>${esc(check.location || 'Chưa có vị trí')}</small></span>
+                            </div>`).join('') : '<p class="sqc-kiosk-muted">Không có lỗi FAIL.</p>'}
+                    </div>
+                    <label>Ghi chú Repair</label>
+                    <textarea id="repair_note" rows="4" placeholder="Ghi nhận xử lý sửa chữa..."></textarea>
+                    <div id="repair_message" class="sqc-kiosk-message"></div>
+                    <button id="repair_done" class="sqc-kiosk-primary sqc-kiosk-big-button">ĐÃ SỬA XONG / RE-KCS</button>
+                </section>`, headerActions());
+            bindLogout();
+            document.querySelector('#repair_done').onclick = async () => {
+                const msg = document.querySelector('#repair_message');
+                try {
+                    state.busy = true;
+                    msg.textContent = 'Đang chuyển sang Re-KCS...';
+                    const payload = await post(api(`/repair/${state.inspection.id}/complete`), {
+                        kiosk_uuid: deviceUid,
+                        note: document.querySelector('#repair_note').value.trim(),
+                    });
+                    state.inspection = payload.inspection;
+                    state.locked = false;
+                    state.activeCheckId = null;
+                    state.selectedCheckIds.clear();
+                    await refreshInspection(true);
+                } catch (error) {
+                    msg.textContent = error.message;
+                } finally {
+                    state.busy = false;
+                }
+            };
+        }
+
+        function renderSaved(result, message) {
+            shell(`
+                <section class="sqc-kiosk-saved-screen">
+                    <div class="sqc-kiosk-saved-badge">ĐÃ LƯU KCS</div>
+                    <h2>${esc(result?.name || '')}</h2>
+                    <p>${esc(message || 'Đã lưu record KCS thành công.')}</p>
+                    <div class="sqc-kiosk-saved-info">
+                        <span>RFID: <b>${esc(result?.serial_number || '')}</b></span>
+                        <span>Kết quả: <b>${esc(result?.overall_result || '')}</b></span>
+                        <span>Số lỗi: <b>${esc(result?.defect_count || 0)}</b></span>
+                    </div>
+                    <button id="continue_kcs" class="sqc-kiosk-primary sqc-kiosk-big-button">TIẾP TỤC KCS</button>
+                </section>`, headerActions());
+            bindLogout();
+            document.querySelector('#continue_kcs').onclick = async () => {
+                state.inspection = null;
+                state.locked = true;
+                state.activeCheckId = null;
+                state.selectedCheckIds.clear();
+                await loadContext();
+                renderInspectionScreen('Sẵn sàng cho sản phẩm tiếp theo.');
+            };
+        }
+
+        async function loadContext() {
+            const payload = await get(api(`/context/${encodeURIComponent(deviceUid)}`));
+            if (!payload.authenticated) {
+                state.context = payload;
+                return payload;
+            }
+            state.employee = payload.employee;
+            state.context = payload.context;
+            state.locked = payload.locked !== false;
+            return payload;
+        }
+
+        async function start() {
+            try {
+                if (!deviceUid) throw new Error('Không tìm thấy UUID Kiosk trên trang.');
+                root.innerHTML = '<div class="sqc-kiosk-loading">Đang tải màn hình KCS...</div>';
+                const payload = await loadContext();
+                if (payload.setup_state && payload.setup_state !== 'connected') return renderSetup();
+                if (payload.pairing_state === 'disabled') throw new Error('Kiosk đang bị vô hiệu hóa.');
+                if (!payload.authenticated) return renderLogin();
+                if (payload.locked === false) {
+                    await refreshInspection(false);
+                } else {
+                    state.inspection = null;
+                    state.locked = true;
+                }
+                renderInspectionScreen();
+            } catch (error) {
+                root.innerHTML = `<section class="sqc-kiosk-error"><h2>Không thể tải KCS</h2><p>${esc(error.message)}</p><button id="reload" class="sqc-kiosk-primary">Thử lại</button></section>`;
+                document.querySelector('#reload').onclick = () => window.location.reload();
+            }
+        }
 
         start();
     }
 
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initKiosk);
+        document.addEventListener('DOMContentLoaded', initKiosk, {once: true});
     } else {
         initKiosk();
     }
-})();
+}());

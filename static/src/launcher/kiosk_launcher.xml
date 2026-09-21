@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="t4_sqc_kios.KioskLauncher">
+        <main class="sqc-launcher">
+            <section class="sqc-launcher-content">
+                <p class="sqc-launcher-eyebrow">KCS / SỬA CHỮA</p>
+                <h1>SQC Kiosk</h1>
+                <p class="sqc-launcher-lede">
+                    Mở giao diện vận hành cho các terminal KCS và sửa chữa.
+                </p>
+
+                <div class="sqc-launcher-url">
+                    <div>
+                        <small>URL vận hành chung</small>
+                        <a class="sqc-launcher-link" t-att-href="baseUrl">
+                            <t t-esc="baseUrl"/>
+                        </a>
+                    </div>
+                    <button type="button" t-on-click="(event) => copyUrl(baseUrl, event)">
+                        Sao chép URL
+                    </button>
+                </div>
+
+                <div class="sqc-launcher-actions">
+                    <button class="sqc-launcher-secondary" type="button" t-on-click="openDevices">
+                        Quản lý thiết bị
+                    </button>
+                </div>
+            </section>
+        </main>
+    </t>
+</templates>

@@ -3,3 +3,5 @@ access_t4_sqc_kiosk_device_user,t4.sqc.kiosk.device.user,model_t4_sqc_kiosk_devi
 access_t4_sqc_kiosk_device_manager,t4.sqc.kiosk.device.manager,model_t4_sqc_kiosk_device,t4_sqc_kios.group_t4_sqc_kcs_manager,1,1,1,1
 access_t4_sqc_repair_task_employee,t4.sqc.repair.task.employee,model_t4_sqc_repair_task,t4_sqc_kios.group_t4_sqc_repair_employee,1,0,0,0
 access_t4_sqc_repair_task_manager,t4.sqc.repair.task.manager,model_t4_sqc_repair_task,t4_sqc_kios.group_t4_sqc_kcs_manager,1,1,1,1
+access_t4_sqc_kiosk_enrollment_code_manager,t4.sqc.kiosk.enrollment.code.manager,model_t4_sqc_kiosk_enrollment_code,t4_sqc_kios.group_t4_sqc_kcs_manager,1,1,1,1
+access_t4_sqc_kiosk_terminal_enrollment_wizard_manager,t4.sqc.kiosk.terminal.enrollment.wizard.manager,model_t4_sqc_kiosk_terminal_enrollment_wizard,t4_sqc_kios.group_t4_sqc_kcs_manager,1,1,1,1

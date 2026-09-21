@@ -6,7 +6,7 @@
                 <meta charset="utf-8"/>
                 <meta name="viewport" content="width=device-width, initial-scale=1"/>
                 <title>KCS Kiosk</title>
-                <t t-call-assets="web.assets_frontend" t-js="true"/>
+                <t t-call-assets="web.assets_frontend"/>
             </head>
             <body class="sqc-kiosk-body">
                 <div id="sqc_kiosk_root"
@@ -14,6 +14,51 @@
                      t-att-data-kiosk-id="kiosk.id">
                     <div class="sqc-kiosk-loading">Đang tải màn hình KCS...</div>
                 </div>
+            </body>
+        </html>
+    </template>
+
+    <template id="kiosk_terminal_page" name="SQC Terminal Workspace">
+        <html>
+            <head>
+                <meta charset="utf-8"/>
+                <meta name="viewport" content="width=device-width, initial-scale=1"/>
+                <title>SQC Terminal</title>
+                <t t-call-assets="web.assets_frontend"/>
+            </head>
+            <body class="sqc-kiosk-body">
+                <t t-if="mode == 'enroll'">
+                    <div id="sqc_terminal_connect_root"><div class="sqc-terminal-connect-card">
+                        <p class="sqc-kiosk-eyebrow">SQC TERMINAL</p>
+                        <h1>Kết nối terminal</h1>
+                        <p>Nhập mã đăng ký do quản trị viên tạo trong Backend.</p>
+                        <form id="sqc_terminal_connect_form">
+                            <label for="sqc_enrollment_code">Mã đăng ký</label>
+                            <input id="sqc_enrollment_code" name="enrollment_code" autocomplete="one-time-code" required="required"/>
+                            <button type="submit">Kết nối terminal</button>
+                        </form>
+                        <p id="sqc_terminal_connect_message" role="status"></p>
+                    </div></div>
+                </t>
+                <t t-elif="mode == 'disabled'">
+                    <main class="sqc-kiosk-app"><section class="sqc-kiosk-error">
+                        <h1>Terminal đã bị vô hiệu hóa</h1>
+                        <p>Vui lòng liên hệ quản trị viên để kích hoạt lại terminal.</p>
+                    </section></main>
+                </t>
+                <t t-elif="terminal.pairing_state == 'unconfigured'">
+                    <main class="sqc-kiosk-app"><section class="sqc-kiosk-error">
+                        <p class="sqc-kiosk-eyebrow">SQC TERMINAL</p>
+                        <h1>Đang chờ quản trị viên cấu hình</h1>
+                        <p>Terminal UUID: <strong t-esc="terminal.device_uid"/></p>
+                        <button id="sqc_kiosk_reload" type="button">Tải lại</button>
+                    </section></main>
+                </t>
+                <t t-else="">
+                    <div id="sqc_kiosk_root" t-att-data-device-uid="terminal.device_uid" t-att-data-terminal-id="terminal.id" data-context-url="/api/sqc-kiosk/context">
+                        <div class="sqc-kiosk-loading">Đang tải dữ liệu KCS...</div>
+                    </div>
+                </t>
             </body>
         </html>
     </template>

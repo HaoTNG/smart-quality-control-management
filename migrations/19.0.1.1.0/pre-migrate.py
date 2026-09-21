@@ -25,6 +25,15 @@ def _convert_workcenter_column(cr, column):
     if not result or result[0] in ('integer', 'bigint'):
         return
 
+    # The legacy selection fields were required at database level.  Some
+    # values (for example ``factory_01``) may not have a matching
+    # mrp.workcenter yet, so the conversion must be allowed to produce NULL.
+    # New terminals are configured after enrollment and the current ORM
+    # fields are intentionally optional during that phase.
+    cr.execute(
+        f"ALTER TABLE t4_sqc_kiosk_device ALTER COLUMN {column} DROP NOT NULL"
+    )
+
     cr.execute(
         f"""
         UPDATE t4_sqc_kiosk_device AS device

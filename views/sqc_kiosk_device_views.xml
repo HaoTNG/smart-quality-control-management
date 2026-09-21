@@ -9,10 +9,10 @@
                 <field name="device_uid" readonly="1"/>
                 <field name="factory_id" options="{'no_create': True}"/>
                 <field name="line_id" options="{'no_create': True}"/>
-                <field name="product_tmpl_id"/>
-                <field name="product_id"/>
                 <field name="location"/>
+                <field name="plan_id"/>
                 <field name="setup_state"/>
+                <field name="pairing_state"/>
                 <field name="active"/>
             </list>
         </field>
@@ -23,6 +23,12 @@
         <field name="model">t4.sqc.kiosk.device</field>
         <field name="arch" type="xml">
             <form string="KCS Kiosk Device">
+                <header>
+                    <button name="action_mark_ready" type="object" string="Chuyển sang sẵn sàng" class="btn-primary" invisible="pairing_state != 'unconfigured'"/>
+                    <button name="action_mark_unconfigured" type="object" string="Đưa về chờ cấu hình" invisible="pairing_state != 'ready'"/>
+                    <button name="action_disable_terminal" type="object" string="Vô hiệu hóa terminal" class="btn-danger" invisible="pairing_state == 'disabled'" confirm="Bạn có chắc chắn muốn vô hiệu hóa terminal này?"/>
+                    <button name="action_enable_terminal" type="object" string="Kích hoạt terminal" invisible="pairing_state != 'disabled'"/>
+                </header>
                 <sheet>
                     <widget name="web_ribbon" text="Archived" bg_color="text-bg-danger" invisible="active"/>
                     <div class="oe_title">
@@ -32,6 +38,8 @@
                     <group>
                         <group string="Thiết bị">
                             <field name="device_uid" readonly="1"/>
+                            <field name="terminal_type"/>
+                            <field name="pairing_state"/>
                             <field name="kiosk_url" widget="CopyClipboardURL" readonly="1"/>
                             <field name="active"/>
                             <field name="backend_url"/>
@@ -39,16 +47,23 @@
                             <field name="location"/>
                             <field name="setup_state"/>
                         </group>
-                        <group string="KCS Context">
+                        <group string="KCS Context từ UUID">
                             <field name="factory_id" options="{'no_create': True}"/>
                             <field name="line_id" options="{'no_create': True}"/>
+                            <field name="plan_id" options="{'no_create': True}"/>
                             <field name="product_tmpl_id"/>
                             <field name="product_id" options="{'no_create': True}"/>
                         </group>
                     </group>
+                    <group string="Trạng thái kết nối">
+                        <field name="paired_at"/>
+                        <field name="last_operator_id"/>
+                        <field name="last_seen"/>
+                        <field name="browser_info"/>
+                    </group>
                     <div class="alert alert-info" role="alert">
-                        Kiosk KCS sử dụng giao diện hardcode theo workflow BA; không sử dụng Screen Builder.
-                        Hỗ trợ login, quét RFID, checklist PASS/FAIL, Repair, Re-KCS và lịch sử.
+                        UUID là điểm bắt đầu của luồng KCS: UUID → Nhà xưởng/Chuyền/Vị trí → Kế hoạch KCS → Thời gian/Sản phẩm/Variant → Tài liệu KCS → Công đoạn/Category/Lỗi.
+                        Màn hình KCS sau khi đăng nhập không hiển thị trang thông tin trung gian.
                     </div>
                 </sheet>
             </form>
@@ -58,6 +73,47 @@
     <record id="action_t4_sqc_kiosk_device" model="ir.actions.act_window">
         <field name="name">KCS Kiosk Devices</field>
         <field name="res_model">t4.sqc.kiosk.device</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="view_t4_sqc_kiosk_employee_list" model="ir.ui.view">
+        <field name="name">t4.sqc.kiosk.employee.list</field>
+        <field name="model">t4.sqc.kiosk.employee</field>
+        <field name="arch" type="xml">
+            <list string="Nhân viên Kiosk KCS">
+                <field name="employee_id"/>
+                <field name="code"/>
+                <field name="active" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_t4_sqc_kiosk_employee_form" model="ir.ui.view">
+        <field name="name">t4.sqc.kiosk.employee.form</field>
+        <field name="model">t4.sqc.kiosk.employee</field>
+        <field name="arch" type="xml">
+            <form string="Nhân viên Kiosk KCS">
+                <sheet>
+                    <div class="oe_title">
+                        <label for="employee_id"/>
+                        <h1><field name="employee_id"/></h1>
+                    </div>
+                    <group>
+                        <field name="code"/>
+                        <field name="password" password="True"/>
+                        <field name="active"/>
+                    </group>
+                    <div class="alert alert-warning" role="alert">
+                        Đây là tài khoản đăng nhập riêng cho Kiosk KCS. Nhân viên phải được liên kết với Người dùng Odoo để ghi nhận người kiểm tra.
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_t4_sqc_kiosk_employee" model="ir.actions.act_window">
+        <field name="name">Nhân viên Kiosk KCS</field>
+        <field name="res_model">t4.sqc.kiosk.employee</field>
         <field name="view_mode">list,form</field>
     </record>
 
@@ -71,5 +127,12 @@
               parent="menu_t4_sqc_kios_root"
               action="action_t4_sqc_kiosk_device"
               sequence="10"
+              groups="group_t4_sqc_kcs_manager"/>
+
+    <menuitem id="menu_t4_sqc_kiosk_employee"
+              name="Nhân viên Kiosk"
+              parent="menu_t4_sqc_kios_root"
+              action="action_t4_sqc_kiosk_employee"
+              sequence="20"
               groups="group_t4_sqc_kcs_manager"/>
 </odoo>

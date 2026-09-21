@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_t4_sqc_kiosk_terminal_enrollment_wizard" model="ir.ui.view">
+        <field name="name">t4.sqc.kiosk.terminal.enrollment.wizard.form</field>
+        <field name="model">t4.sqc.kiosk.terminal.enrollment.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Tạo mã đăng ký terminal">
+                <group>
+                    <field name="enrollment_code" class="oe_inline" readonly="1" force_save="1"/>
+                    <field name="expires_at" readonly="1"/>
+                </group>
+                <div class="alert alert-info" role="alert">
+                    Mã chỉ dùng một lần và có hiệu lực 10 phút. Hãy nhập mã này tại /sqc-kiosk/connect.
+                </div>
+                <footer>
+                    <button name="action_generate" type="object" string="Tạo mã mới" class="btn-primary"/>
+                    <button string="Đóng" special="cancel" class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_t4_sqc_kiosk_terminal_enrollment_wizard" model="ir.actions.act_window">
+        <field name="name">Tạo mã đăng ký terminal</field>
+        <field name="res_model">t4.sqc.kiosk.terminal.enrollment.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <menuitem id="menu_t4_sqc_kiosk_enrollment_code"
+              name="Tạo mã đăng ký terminal"
+              parent="t4_sqc.menu_t4_sqc_kcs"
+              action="action_t4_sqc_kiosk_terminal_enrollment_wizard"
+              sequence="6"
+              groups="t4_sqc.group_sqc_qa_manager,t4_sqc_kios.group_t4_sqc_kcs_manager"/>
+</odoo>
