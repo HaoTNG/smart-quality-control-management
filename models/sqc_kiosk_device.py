@@ -269,18 +269,19 @@ class SqcKioskDevice(models.Model):
             })
             all_checks.extend(phase_checks)
 
-        product_image_url = (
-            '/web/image/t4.sqc.document/%s/product_image' % document.id
-            if document.product_image else False
-        )
-        if not product_image_url:
-            image_attachment = document.attachment_ids.filtered(
-                lambda attachment: (attachment.mimetype or '').startswith('image/')
-            )[:1]
-            if image_attachment:
-                product_image_url = (
-                    '/web/image/ir.attachment/%s/datas' % image_attachment.id
-                )
+        # Ảnh canvas được phục vụ qua route riêng của kiosk: user "public" của
+        # kiosk không có quyền đọc t4.sqc.document nên /web/image/... chỉ trả
+        # về ảnh placeholder.
+        image_record, _image_field = self._get_document_image_source(document)
+        product_image_url = False
+        if image_record:
+            version = (
+                image_record.write_date.strftime('%Y%m%d%H%M%S')
+                if image_record.write_date else '0'
+            )
+            product_image_url = '/api/kcs-kiosk/document-image/%s?v=%s' % (
+                self.device_uid, version
+            )
 
         return {
             'kiosk': {
@@ -328,6 +329,32 @@ class SqcKioskDevice(models.Model):
             'phases': phases,
             'checks': all_checks,
         }
+
+    def _get_document_image_source(self, document):
+        """
+        Nguồn ảnh sản phẩm làm canvas đánh dấu lỗi: (record, tên field).
+
+        Thứ tự ưu tiên: Hình ảnh sản phẩm của tài liệu -> của tài liệu Product
+        (khi tài liệu Variant chưa có ảnh) -> ảnh đính kèm của tài liệu.
+        """
+        self.ensure_one()
+        documents = document
+        if document.product_id:
+            documents |= self.env['t4.sqc.document'].sudo().search([
+                ('active', '=', True),
+                ('product_tmpl_id', '=', document.product_tmpl_id.id),
+                ('product_id', '=', False),
+            ], order='id desc', limit=1)
+        for candidate in documents:
+            if candidate.product_image:
+                return candidate, 'product_image'
+        for candidate in documents:
+            attachment = candidate.attachment_ids.filtered(
+                lambda item: (item.mimetype or '').startswith('image/')
+            )[:1]
+            if attachment:
+                return attachment, 'datas'
+        return self.env['t4.sqc.document'], False
 
     def action_mark_ready(self):
         self.ensure_one()

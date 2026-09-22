@@ -1,8 +1,10 @@
+import base64
 import json
 
 from odoo import fields, http
 from odoo.http import request
 from odoo.exceptions import UserError
+from odoo.tools.mimetypes import guess_mimetype
 
 from ..services.sqc_kiosk_context import SqcKioskContextService
 
@@ -371,6 +373,32 @@ class SqcKioskController(http.Controller):
             })
         except Exception as exc:
             return self._error_response(exc, 401)
+
+    @http.route('/api/kcs-kiosk/document-image/<string:device_uid>', type='http',
+                auth='public', methods=['GET'], csrf=False)
+    def document_image(self, device_uid, **kwargs):
+        """
+        Hình ảnh sản phẩm của Tài liệu KCS, làm canvas đánh dấu vị trí lỗi.
+
+        Phục vụ bằng sudo cho đúng kiosk đã đăng nhập nhân viên, vì user
+        "public" của trang kiosk không đọc được t4.sqc.document.
+        """
+        try:
+            kiosk = self._require_kiosk(device_uid)
+            if not self._employee(device_uid):
+                return request.not_found()
+            plan = kiosk._find_plan()
+            document = kiosk._resolve_document(plan)
+            record, field_name = kiosk._get_document_image_source(document)
+            if not record:
+                return request.not_found()
+            data = base64.b64decode(record[field_name])
+            return request.make_response(data, headers=[
+                ('Content-Type', guess_mimetype(data, default='image/png')),
+                ('Cache-Control', 'private, max-age=86400'),
+            ])
+        except Exception:
+            return request.not_found()
 
     # Các API Repair/History cũ được giữ lại để không phá luồng phụ hiện có.
     @http.route('/api/kcs-kiosk/history/<string:device_uid>', type='http',
