@@ -1,5 +1,6 @@
 import base64
 import json
+import logging
 
 from odoo import fields, http
 from odoo.http import request
@@ -7,6 +8,9 @@ from odoo.exceptions import UserError
 from odoo.tools.mimetypes import guess_mimetype
 
 from ..services.sqc_kiosk_context import SqcKioskContextService
+
+
+_logger = logging.getLogger(__name__)
 
 
 class SqcKioskController(http.Controller):
@@ -60,7 +64,19 @@ class SqcKioskController(http.Controller):
         return request.make_json_response(payload, status=status)
 
     @classmethod
-    def _error_response(cls, exc, status=400):
+    def _error_response(cls, exc, status=400, where='kcs-kiosk'):
+        # IMPORTANT: psycopg2 errors leave the current PostgreSQL transaction
+        # aborted. If we only catch the exception and return JSON, Odoo will
+        # flush again at the end of the request and raise the misleading:
+        #   current transaction is aborted, commands ignored...
+        # Roll back first so the original database error remains visible and
+        # the next request is not poisoned by the failed transaction.
+        try:
+            request.env.cr.rollback()
+        except Exception:
+            _logger.exception('KCS Kiosk rollback itself failed')
+
+        _logger.exception('KCS Kiosk request failed at %s: %s', where, exc)
         return cls._response({'ok': False, 'error': str(exc)}, status=status)
 
     @http.route('/kcs-kiosk/<string:device_uid>', type='http', auth='public',
@@ -87,10 +103,22 @@ class SqcKioskController(http.Controller):
                     'pairing_state': kiosk.pairing_state,
                     'uuid': kiosk.device_uid,
                 })
+            # Session co the con inspection_id cu sau khi DB/module duoc reset.
+            # Khong coi day la loi; kiosk phai tro ve trang san sang quet RFID.
+            inspection_id = request.session.get(self.SESSION_INSPECTION)
+            if inspection_id:
+                inspection = request.env['t4.sqc.inspection'].sudo().browse(
+                    int(inspection_id)
+                ).exists()
+                if not inspection or inspection.state != 'in_progress':
+                    request.session[self.SESSION_INSPECTION] = False
+                    request.session[self.SESSION_RFID] = False
+                    inspection_id = False
+
             return self._response({
                 'ok': True,
                 'authenticated': True,
-                'locked': not bool(request.session.get(self.SESSION_INSPECTION)),
+                'locked': not bool(inspection_id),
                 'employee': {
                     'id': employee.id,
                     'name': employee.name,
@@ -189,9 +217,9 @@ class SqcKioskController(http.Controller):
             inspection_id = request.session.get(self.SESSION_INSPECTION)
             active_rfid = request.session.get(self.SESSION_RFID)
 
-            # RFID lần 1: tạo/mở inspection và mở khóa checklist.
+            # RFID lần 1: tạo lượt KCS và lấy thời gian thực ngay tại thời điểm quét.
             if not inspection_id:
-                inspection = SqcKioskContextService.start_inspection(
+                inspection, previous_result = SqcKioskContextService.start_inspection(
                     request.env, kiosk, employee, rfid
                 )
                 request.session[self.SESSION_INSPECTION] = inspection.id
@@ -201,7 +229,15 @@ class SqcKioskController(http.Controller):
                     'mode': 'start',
                     'locked': False,
                     'inspection': inspection._to_dict(),
-                    'message': 'Đã quét RFID. Bắt đầu kiểm tra KCS.',
+                    'previous_result': (
+                        SqcKioskContextService.serialize_result(previous_result)
+                        if previous_result else False
+                    ),
+                    'message': (
+                        'Đã quét RFID. Bắt đầu KCS.'
+                        if not previous_result
+                        else 'Đã quét RFID. Đã nạp các lỗi của đợt KCS trước để kiểm tra lại.'
+                    ),
                 })
 
             # RFID lần 2: phải trùng tag đã dùng để bắt đầu.
@@ -209,41 +245,28 @@ class SqcKioskController(http.Controller):
                 raise UserError('RFID kết thúc không trùng với RFID lúc bắt đầu.')
 
             _, inspection = self._inspection(device_uid)
-            inspection = SqcKioskContextService.finish_for_rfid(
-                request.env, inspection
-            )
+            now = fields.Datetime.now()
+            duration = max(0, int((now - inspection.date_start).total_seconds())) if inspection.date_start else 0
+            min_seconds = request.env['t4.sqc.config'].get_int('kcs_min_seconds')
+            confirmed = bool(body.get('confirm_short_duration'))
 
-            # FAIL -> chuyển sang màn hình Repair, không chốt Result cuối.
-            if (
-                inspection.state == 'in_progress'
-                and inspection.current_phase_id
-                and inspection.current_phase_id.state == 'repair'
-            ):
-                task = SqcKioskContextService.ensure_repair_task(
-                    request.env,
-                    inspection,
-                    employee,
-                )
+            if duration < min_seconds and not confirmed:
                 return self._response({
                     'ok': True,
-                    'mode': 'repair',
-                    'task': {
-                        'id': task.id,
-                        'name': task.name,
-                        'state': task.state,
-                    },
-                    'inspection': inspection._to_dict(),
+                    'mode': 'confirm_duration',
+                    'duration_seconds': duration,
+                    'min_seconds': min_seconds,
                     'message': (
-                        'Công đoạn có lỗi. Vui lòng xử lý Repair '
-                        'trước khi Re-KCS.'
+                        'Bạn chỉ mới KCS sản phẩm này trong vòng %s giây. '
+                        'Bạn có chắc chắn muốn xác nhận và lưu kết quả không?' % duration
                     ),
                 })
 
-            if inspection.state != 'done':
-                raise UserError(
-                    'Lượt KCS chưa hoàn tất toàn bộ công đoạn.'
-                )
-
+            # Chốt trực tiếp bằng thời gian thực của lần quét RFID thứ 2.
+            inspection.action_finish_kiosk(
+                employee_user_id=employee.user_id.id if employee.user_id else False,
+                finished_at=now,
+            )
             result = SqcKioskContextService.save_result(
                 request.env, inspection, employee
             )
@@ -256,6 +279,7 @@ class SqcKioskController(http.Controller):
                 'mode': 'saved',
                 'result': SqcKioskContextService.serialize_result(result),
                 'inspection': inspection._to_dict(),
+                'duration_seconds': duration,
                 'message': 'Đã lưu record KCS thành công.',
             })
         except Exception as exc:
@@ -358,13 +382,39 @@ class SqcKioskController(http.Controller):
                 'message': 'Đã hoàn tất công đoạn hiện tại.',
             })
         except Exception as exc:
-            return self._error_response(exc)
+            return self._error_response(exc, where='RFID scan')
 
     @http.route('/api/kcs-kiosk/state/<string:device_uid>', type='http',
                 auth='public', methods=['GET'], csrf=False)
     def state(self, device_uid, **kwargs):
         try:
-            employee, inspection = self._inspection(device_uid)
+            kiosk = self._require_kiosk(device_uid)
+            employee = self._employee(device_uid)
+            if not employee:
+                raise UserError('Chưa đăng nhập nhân viên KCS.')
+
+            inspection_id = request.session.get(self.SESSION_INSPECTION)
+            if not inspection_id:
+                return self._response({
+                    'ok': True,
+                    'employee': {'id': employee.id, 'name': employee.name},
+                    'inspection': False,
+                    'locked': True,
+                })
+
+            inspection = request.env['t4.sqc.inspection'].sudo().browse(
+                int(inspection_id)
+            ).exists()
+            if not inspection or inspection.state != 'in_progress':
+                request.session[self.SESSION_INSPECTION] = False
+                request.session[self.SESSION_RFID] = False
+                return self._response({
+                    'ok': True,
+                    'employee': {'id': employee.id, 'name': employee.name},
+                    'inspection': False,
+                    'locked': True,
+                })
+
             return self._response({
                 'ok': True,
                 'employee': {'id': employee.id, 'name': employee.name},
@@ -387,9 +437,23 @@ class SqcKioskController(http.Controller):
             kiosk = self._require_kiosk(device_uid)
             if not self._employee(device_uid):
                 return request.not_found()
-            plan = kiosk._find_plan()
-            document = kiosk._resolve_document(plan)
-            record, field_name = kiosk._get_document_image_source(document)
+            document = False
+            inspection_id = request.session.get(self.SESSION_INSPECTION)
+            if inspection_id:
+                inspection = request.env['t4.sqc.inspection'].sudo().browse(
+                    int(inspection_id)
+                ).exists()
+                if inspection and inspection.state == 'in_progress' and inspection.document_id:
+                    document = inspection.document_id
+
+            if not document:
+                plan = kiosk._find_plan()
+                document = kiosk._resolve_document(plan)
+
+            side = (kwargs.get('side') or 'front').strip().lower()
+            if side not in ('front', 'back'):
+                side = 'front'
+            record, field_name = kiosk._get_document_image_source(document, side)
             if not record:
                 return request.not_found()
             data = base64.b64decode(record[field_name])

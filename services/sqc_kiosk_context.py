@@ -1,7 +1,11 @@
 import json
+import logging
 
 from odoo import fields
 from odoo.exceptions import UserError
+
+
+_logger = logging.getLogger(__name__)
 
 
 class SqcKioskContextService:
@@ -52,26 +56,166 @@ class SqcKioskContextService:
         ], order='id desc', limit=1)
 
     @classmethod
+    def _previous_result(cls, env, rfid, product, plan):
+        """Find the latest result for this Product Item.
+
+        Do not depend only on inspection_id: Result keeps inspection_id with
+        ondelete=set null, so deleting an old inspection must not make the
+        previous KCS history invisible.  This is also what lets the same RFID
+        be KCS again after a completed pass/fail result.
+        """
+        results = env['t4.sqc.result'].sudo().search([
+            ('serial_number', '=', rfid),
+            ('plan_id', '=', plan.id),
+        ], order='inspect_time desc, id desc', limit=50)
+
+        for result in results:
+            # If the old inspection still exists, use its concrete product as
+            # the strongest match.
+            if result.inspection_id and result.inspection_id.product_id:
+                if result.inspection_id.product_id.id == product.id:
+                    return result
+                continue
+
+            # After an inspection is deleted, Result.inspection_id is NULL.
+            # A stored product_id is still useful when the plan is variant-
+            # specific.  If the plan is generic, the RFID itself is the
+            # identity and this result is the matching history.
+            if result.product_id and result.product_id.id != product.id:
+                continue
+            return result
+        return env['t4.sqc.result']
+
+    @classmethod
+    def _resolve_rfid_context(cls, env, kiosk, rfid):
+        """Resolve RFID -> stock.lot -> product -> KCS plan/document."""
+        inspection_model = env['t4.sqc.inspection'].sudo()
+        lot = inspection_model._find_lot(serial_number=rfid)
+        plan = kiosk._find_plan()
+        product = lot.product_id
+
+        if plan.product_tmpl_id and product.product_tmpl_id != plan.product_tmpl_id:
+            raise UserError(
+                'RFID "%s" thuộc sản phẩm "%s", không thuộc Kế hoạch KCS "%s".'
+                % (rfid, product.display_name, plan.display_name)
+            )
+        if plan.product_id and plan.product_id != product:
+            raise UserError(
+                'RFID "%s" thuộc biến thể "%s", nhưng Kế hoạch KCS đang yêu cầu "%s".'
+                % (rfid, product.display_name, plan.product_id.display_name)
+            )
+
+        Document = env['t4.sqc.document'].sudo()
+        document = env['t4.sqc.document']
+
+        # Prefer a document specifically configured for the scanned variant.
+        variant_document = Document.search([
+            ('active', '=', True),
+            ('product_tmpl_id', '=', product.product_tmpl_id.id),
+            ('product_id', '=', product.id),
+        ], order='id desc', limit=1)
+        if variant_document:
+            document = variant_document
+        elif plan.document_id and (
+            not plan.document_id.product_id or plan.document_id.product_id == product
+        ):
+            document = plan.document_id
+        else:
+            document = Document.search([
+                ('active', '=', True),
+                ('product_tmpl_id', '=', product.product_tmpl_id.id),
+                ('product_id', '=', False),
+            ], order='id desc', limit=1)
+
+        if not document:
+            raise UserError(
+                'Sản phẩm "%s" chưa có Tài liệu KCS phù hợp.'
+                % product.display_name
+            )
+        return lot, plan, product, document
+
+    @classmethod
+    def _seed_previous_result(cls, inspection, previous_result):
+        if not previous_result:
+            return
+        checks = inspection.current_phase_id._current_checks()
+        used = set()
+        for line in previous_result.defect_line_ids:
+            candidates = checks.filtered(
+                lambda check: (
+                    check.defect_id.id == line.defect_id.id
+                    and check.id not in used
+                )
+            )
+            check = candidates[:1]
+            if not check:
+                continue
+            check.write({
+                'result': 'fail',
+                'quantity': len(line.location_points or []) or 1,
+                'location': line.location or False,
+                'note': line.note or False,
+                'image': line.image or False,
+                'location_points': line.location_points or [],
+                'checked_by': inspection.employee_id.user_id.id if inspection.employee_id and inspection.employee_id.user_id else False,
+                'checked_at': previous_result.inspect_time,
+            })
+            used.add(check.id)
+
+    @classmethod
     def start_inspection(cls, env, kiosk, employee, rfid):
         rfid = (rfid or '').strip()
         if not rfid:
-            raise UserError('Vui lòng nhập mã RFID giả lập.')
+            raise UserError('Vui lòng quét RFID của sản phẩm.')
 
-        plan, product, document = cls._resolve_product(kiosk)
-        inspection_model = env['t4.sqc.inspection'].sudo()
-        inspection = cls._find_existing_inspection(env, rfid, product)
+        _logger.info('KCS RFID start: device=%s employee=%s rfid=%s', kiosk.device_uid, employee.id, rfid)
 
-        if not inspection:
-            inspection = inspection_model.create({
-                'plan_id': plan.id,
-                'document_id': document.id,
-                'product_id': product.id,
-                'serial_number': rfid,
-                'inspector_id': employee.user_id.id,
-                'employee_id': employee.id,
-            })
+        # Keep the whole RFID-start operation inside a PostgreSQL savepoint.
+        # A database exception inside create/seed must not poison the outer
+        # Odoo request transaction and turn into a secondary 500.
+        with env.cr.savepoint():
+            lot, plan, product, document = cls._resolve_rfid_context(env, kiosk, rfid)
+            _logger.info(
+                'KCS RFID resolved: rfid=%s lot=%s product=%s plan=%s document=%s',
+                rfid, lot.id, product.id, plan.id, document.id,
+            )
 
-        return inspection
+            inspection_model = env['t4.sqc.inspection'].sudo()
+            inspection = cls._find_existing_inspection(env, lot.name, product)
+            previous_result = cls._previous_result(env, lot.name, product, plan)
+            _logger.info(
+                'KCS RFID history: rfid=%s existing_inspection=%s previous_result=%s',
+                rfid, inspection.id if inspection else False,
+                previous_result.id if previous_result else False,
+            )
+
+            if not inspection:
+                start_time = fields.Datetime.now()
+                vals = {
+                    'plan_id': plan.id,
+                    'document_id': document.id,
+                    'product_id': product.id,
+                    'serial_number': lot.name,
+                    'inspector_id': employee.user_id.id if employee.user_id else False,
+                    'employee_id': employee.id,
+                    'date_start': start_time,
+                }
+                _logger.info('KCS RFID creating inspection: %s', vals)
+                inspection = inspection_model.create(vals)
+                _logger.info(
+                    'KCS RFID inspection created: inspection=%s phase=%s checks=%s',
+                    inspection.id, inspection.current_phase_id.id if inspection.current_phase_id else False,
+                    len(inspection.check_ids),
+                )
+                if previous_result:
+                    _logger.info(
+                        'KCS RFID seeding previous result: result=%s defects=%s',
+                        previous_result.id, len(previous_result.defect_line_ids),
+                    )
+                    cls._seed_previous_result(inspection, previous_result)
+                    _logger.info('KCS RFID previous result seeded: inspection=%s', inspection.id)
+
+            return inspection, previous_result
 
     @classmethod
     def finish_for_rfid(cls, env, inspection):
@@ -153,8 +297,21 @@ class SqcKioskContextService:
             'overall_result': result.overall_result,
             'inspect_time': fields.Datetime.to_string(result.inspect_time)
             if result.inspect_time else False,
+            'kcs_start_time': fields.Datetime.to_string(result.kcs_start_time)
+            if result.kcs_start_time else False,
+            'kcs_end_time': fields.Datetime.to_string(result.kcs_end_time)
+            if result.kcs_end_time else False,
+            'duration_seconds': result.duration_seconds or 0,
             'inspector': result.inspector_id.display_name,
             'defect_count': len(result.defect_line_ids),
+            'defects': [{
+                'id': line.id,
+                'defect_id': line.defect_id.id,
+                'name': line.defect_id.display_name,
+                'location': line.location or '',
+                'location_points': line.location_points or [],
+                'note': line.note or '',
+            } for line in result.defect_line_ids],
         }
 
     @classmethod

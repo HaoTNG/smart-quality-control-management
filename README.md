@@ -10,16 +10,19 @@ Hard-coded KCS kiosk UI for Odoo 19. Không sử dụng Screen Builder.
 4. Tài liệu KCS + Công đoạn KCS + Category lỗi + Document line tạo checklist.
 5. Nhân viên đăng nhập -> đi thẳng vào màn hình KCS; không có màn hình thông tin thiết bị/kế hoạch trung gian.
 6. Màn hình KCS ban đầu bị khóa. Checklist vẫn được render nhưng checkbox/áo không tương tác.
-7. Quét RFID lần 1 -> tạo/mở `t4.sqc.inspection` và mở khóa.
+7. Quét RFID lần 1 -> tìm Product Item trong `stock.lot` theo Serial/RFID, lấy đúng Product/Variant + Tài liệu KCS, rồi tạo/mở `t4.sqc.inspection` và mở khóa.
 8. Bấm vùng áo để lọc lỗi theo `Vị trí kiểm tra`.
 9. Checkbox bỏ chọn = PASS; chọn = FAIL. Kết quả được ghi ngay vào `t4.sqc.inspection.check`.
-10. `HOÀN TẤT CÔNG ĐOẠN` hoàn tất công đoạn hiện tại. Nếu còn công đoạn, công đoạn tiếp theo xuất hiện trên cùng màn hình.
-11. Quét đúng RFID lần 2 -> kiểm tra trạng thái, hoàn tất công đoạn cuối nếu đủ điều kiện và tạo `t4.sqc.result`.
+10. Quét đúng RFID lần 2 -> chốt trực tiếp lượt KCS bằng thời gian thực của lần quét thứ 2 và tạo `t4.sqc.result`.
 12. Nếu có FAIL, Result vẫn lưu snapshot và tạo Repair Task để phục vụ luồng Repair/Re-KCS hiện có.
 
-## RFID giả lập
+## RFID / Product Item
 
-Chưa có phần cứng RFID. Dùng ví dụ `TEST-RFID-001` cho cả lần 1 và lần 2. Backend không bắt buộc phải có `stock.lot` cho RFID giả lập; mã RFID được lưu trong `t4.sqc.inspection.serial_number` và `t4.sqc.result.serial_number`.
+RFID của sản phẩm phải tồn tại trong **Inventory > Products > Lots/Serial Numbers** dưới dạng `stock.lot` và đã được gắn với Product. Kiosk dùng quan hệ:
+
+`RFID/Serial -> stock.lot -> product.product -> Kế hoạch KCS/Tài liệu KCS`
+
+Cùng một RFID có thể được KCS lại sau khi đã có Result trước đó. Kết quả trước được nạp lại để nhân viên kiểm tra lại các lỗi cũ; nếu lượt/Inspection cũ đã bị xóa thì Result cũ vẫn được dùng làm lịch sử.
 
 ## Cấu hình
 

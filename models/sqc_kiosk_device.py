@@ -193,7 +193,11 @@ class SqcKioskDevice(models.Model):
         return document
 
     def get_runtime_context(self):
-        """Resolve the complete UUID -> Plan -> Product -> Document -> Process chain."""
+        """Resolve Kiosk -> Plan -> Product -> Document.
+
+        Kiosk không còn phụ thuộc cấu hình Công đoạn. Danh sách lỗi được
+        tạo từ toàn bộ lỗi đang sử dụng trong hệ thống khi bắt đầu một lượt KCS.
+        """
         self.ensure_one()
         if not self.active:
             raise UserError(_('Thiết bị Kiosk này đang bị khóa.'))
@@ -201,89 +205,34 @@ class SqcKioskDevice(models.Model):
         plan = self._find_plan()
         product = self._resolve_product(plan)
         document = self._resolve_document(plan)
-        phase_configs = document._get_phase_configs()
 
-        if not phase_configs:
-            raise UserError(
-                _('Tài liệu KCS "%s" chưa cấu hình Công đoạn KCS. '
-                  'Hãy vào tab "Công đoạn KCS" và cấu hình ít nhất một công đoạn.')
-                % document.display_name
+        front_record, front_field = self._get_document_image_source(document, 'front')
+        back_record, back_field = self._get_document_image_source(document, 'back')
+
+        def image_url(record, field_name):
+            if not record:
+                return False
+            # "v" là cache-buster cho trình duyệt (Cache-Control 24h). Nếu chỉ
+            # dùng write_date (độ chính xác tới GIÂY) thì 2 tài liệu KCS khác
+            # nhau có thể trùng version (rất dễ xảy ra với dữ liệu demo/seed
+            # nạp hàng loạt cùng lúc) -> URL bị trùng -> trình duyệt trả nhầm
+            # ảnh cache của tài liệu/sản phẩm khác mà không gọi lại server.
+            # Ghép thêm record.id (luôn duy nhất) để loại bỏ khả năng đụng độ.
+            write_date = (
+                record.write_date.strftime('%Y%m%d%H%M%S')
+                if record.write_date else '0'
+            )
+            version = '%s-%s-%s' % (record._name, record.id, write_date)
+            side = 'back' if field_name == 'product_image_back' else 'front'
+            return '/api/kcs-kiosk/document-image/%s?side=%s&v=%s' % (
+                self.device_uid, side, version
             )
 
-        Category = self.env['sqc.defect.category'].sudo()
-        phases = []
-        all_checks = []
-
-        for config in phase_configs:
-            category_scope = Category.search([
-                ('id', 'child_of', config.category_ids.ids),
-            ])
-            lines = document.line_ids.filtered(
-                lambda line: (
-                    line.defect_id.active
-                    and line.category_id in category_scope
-                )
-            ).sorted(lambda line: (line.sequence, line.id))
-
-            # Nếu Document line chưa có, lấy trực tiếp các lỗi của Category.
-            # Đây là fallback để quy trình vẫn có checklist, nhưng vị trí sẽ trống.
-            if not lines:
-                defects = config._get_defects()
-                phase_checks = [{
-                    'id': False,
-                    'defect_id': defect.id,
-                    'code': defect.code,
-                    'name': defect.name,
-                    'category_id': defect.category_id.id,
-                    'category': defect.category_id.display_name,
-                    'severity': defect.severity_id.display_name if defect.severity_id else '',
-                    'location': '',
-                    'location_code': '',
-                    'instruction': '',
-                    'phase_id': config.phase_id.id,
-                    'phase_name': config.phase_id.name,
-                } for defect in defects]
-            else:
-                phase_checks = [{
-                    'id': line.id,
-                    'defect_id': line.defect_id.id,
-                    'code': line.defect_id.code,
-                    'name': line.defect_id.name,
-                    'category_id': line.category_id.id,
-                    'category': line.category_id.display_name,
-                    'severity': line.defect_id.severity_id.display_name
-                    if line.defect_id.severity_id else '',
-                    'location': line.location or '',
-                    'location_code': normalize_sqc_location(line.location),
-                    'instruction': line.instruction_text or '',
-                    'phase_id': config.phase_id.id,
-                    'phase_name': config.phase_id.name,
-                } for line in lines]
-
-            phases.append({
-                'id': config.phase_id.id,
-                'name': config.phase_id.name,
-                'code': config.phase_id.code,
-                'sequence': config.sequence,
-                'checks': phase_checks,
-            })
-            all_checks.extend(phase_checks)
-
-        # Ảnh canvas được phục vụ qua route riêng của kiosk: user "public" của
-        # kiosk không có quyền đọc t4.sqc.document nên /web/image/... chỉ trả
-        # về ảnh placeholder.
-        image_record, _image_field = self._get_document_image_source(document)
-        product_image_url = False
-        if image_record:
-            version = (
-                image_record.write_date.strftime('%Y%m%d%H%M%S')
-                if image_record.write_date else '0'
-            )
-            product_image_url = '/api/kcs-kiosk/document-image/%s?v=%s' % (
-                self.device_uid, version
-            )
+        front_url = image_url(front_record, front_field)
+        back_url = image_url(back_record, back_field)
 
         return {
+            'kcs_min_seconds': self.env['t4.sqc.config'].get_int('kcs_min_seconds'),
             'kiosk': {
                 'id': self.id,
                 'name': self.name,
@@ -317,26 +266,24 @@ class SqcKioskDevice(models.Model):
                 'id': document.id,
                 'name': document.display_name,
                 'line_count': len(document.line_ids),
-                'image_url': product_image_url,
+                'image_url': front_url,
+                'image_url_front': front_url,
+                'image_url_back': back_url,
             },
             'documents': [{
                 'id': document.id,
                 'name': document.display_name,
                 'variant_id': document.product_id.id if document.product_id else False,
                 'line_count': len(document.line_ids),
-                'image_url': product_image_url,
+                'image_url': front_url,
+                'image_url_front': front_url,
+                'image_url_back': back_url,
             }],
-            'phases': phases,
-            'checks': all_checks,
+            'checks': [],
         }
 
-    def _get_document_image_source(self, document):
-        """
-        Nguồn ảnh sản phẩm làm canvas đánh dấu lỗi: (record, tên field).
-
-        Thứ tự ưu tiên: Hình ảnh sản phẩm của tài liệu -> của tài liệu Product
-        (khi tài liệu Variant chưa có ảnh) -> ảnh đính kèm của tài liệu.
-        """
+    def _get_document_image_source(self, document, side='front'):
+        """Lấy ảnh mặt trước/mặt sau của tài liệu."""
         self.ensure_one()
         documents = document
         if document.product_id:
@@ -345,6 +292,13 @@ class SqcKioskDevice(models.Model):
                 ('product_tmpl_id', '=', document.product_tmpl_id.id),
                 ('product_id', '=', False),
             ], order='id desc', limit=1)
+
+        if side == 'back':
+            for candidate in documents:
+                if candidate.product_image_back:
+                    return candidate, 'product_image_back'
+            return self.env['t4.sqc.document'], False
+
         for candidate in documents:
             if candidate.product_image:
                 return candidate, 'product_image'
