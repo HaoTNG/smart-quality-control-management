@@ -59,12 +59,14 @@
         const api = (path) => `/api/kcs-kiosk${path}`;
 
         function shell(body, actions = '') {
+            const sku = state.context?.product?.sku || '';
             root.innerHTML = `
                 <main class="sqc-kiosk-app">
                     <header class="sqc-kiosk-header">
                         <div class="sqc-kiosk-brand">
                             <span class="sqc-kiosk-eyebrow">SQC KCS</span>
                             <strong>${esc(state.employee?.name || '')}</strong>
+                            ${sku ? `<span class="sqc-kiosk-sku-badge">SKU:&nbsp;<b>${esc(sku)}</b></span>` : ''}
                         </div>
                         <div class="sqc-kiosk-header-actions">${actions}</div>
                     </header>
@@ -73,7 +75,77 @@
         }
 
         function headerActions() {
-            return `<button id="logout" class="sqc-kiosk-outline">Đăng xuất</button>`;
+            const canViewHistory = !!(state.inspection && !state.locked);
+            const historyAttrs = canViewHistory
+                ? ''
+                : 'disabled title="Quét RFID sản phẩm để xem lịch sử KCS"';
+            return `
+                <button id="history_btn" class="sqc-kiosk-outline" ${historyAttrs}>LỊCH SỬ KCS</button>
+                <button id="logout" class="sqc-kiosk-outline">Đăng xuất</button>`;
+        }
+
+        function bindHistoryButton() {
+            document.querySelector('#history_btn')?.addEventListener('click', () => {
+                if (!state.inspection || state.locked) return;
+                showHistoryModal();
+            });
+        }
+
+        async function showHistoryModal() {
+            const product = state.context?.product || {};
+            const serial = state.inspection?.serial_number || '';
+            document.querySelector('#sqc_kiosk_modal')?.remove();
+            document.body.insertAdjacentHTML('beforeend', `
+                <div id="sqc_kiosk_modal" class="sqc-kiosk-modal-backdrop">
+                    <div class="sqc-kiosk-modal sqc-kiosk-history-modal" role="dialog" aria-modal="true">
+                        <div class="sqc-kiosk-modal-title">LỊCH SỬ KCS</div>
+                        <div class="sqc-kiosk-history-subtitle">
+                            <span>${esc(product.variant_name || product.template_name || '')}</span>
+                            ${product.sku ? `<span>SKU:&nbsp;<b>${esc(product.sku)}</b></span>` : ''}
+                            ${serial ? `<span>Mã RFID:&nbsp;<b>${esc(serial)}</b></span>` : ''}
+                        </div>
+                        <div id="history_list" class="sqc-kiosk-history-list">
+                            <div class="sqc-kiosk-muted sqc-kiosk-history-empty">Đang tải...</div>
+                        </div>
+                        <div class="sqc-kiosk-modal-actions">
+                            <button id="history_close" class="sqc-kiosk-modal-primary">Đóng</button>
+                        </div>
+                    </div>
+                </div>`);
+            const modal = document.querySelector('#sqc_kiosk_modal');
+            const close = () => modal?.remove();
+            document.querySelector('#history_close').onclick = close;
+            modal.addEventListener('click', (event) => {
+                if (event.target === modal) close();
+            });
+            document.addEventListener('keydown', function onKey(event) {
+                if (event.key === 'Escape') { close(); document.removeEventListener('keydown', onKey); }
+            });
+            try {
+                const payload = await get(api(`/history/${encodeURIComponent(deviceUid)}?q=${encodeURIComponent(serial)}`));
+                renderHistoryList(payload.results || []);
+            } catch (error) {
+                const list = document.querySelector('#history_list');
+                if (list) list.innerHTML = `<div class="sqc-kiosk-muted sqc-kiosk-history-empty">${esc(error.message)}</div>`;
+            }
+        }
+
+        function renderHistoryList(results) {
+            const list = document.querySelector('#history_list');
+            if (!list) return;
+            if (!results.length) {
+                list.innerHTML = '<div class="sqc-kiosk-muted sqc-kiosk-history-empty">Chưa có lịch sử KCS cho sản phẩm này.</div>';
+                return;
+            }
+            list.innerHTML = results.map((item) => `
+                <div class="sqc-kiosk-history-row ${item.overall_result === 'fail' ? 'is-fail' : 'is-pass'}">
+                    <div class="sqc-kiosk-history-row-top">
+                        <b>${esc(item.inspect_time || '-')}</b>
+                        <span class="sqc-kiosk-history-tag">${item.overall_result === 'fail' ? 'FAIL' : 'PASS'}</span>
+                    </div>
+                    <div class="sqc-kiosk-history-row-mid">Người kiểm:&nbsp;${esc(item.inspector || '-')} &middot; ${esc(item.defect_count)}&nbsp;lỗi</div>
+                    ${item.defects?.length ? `<div class="sqc-kiosk-history-row-defects">${item.defects.map((d) => `<span>${esc(d.name)}</span>`).join('')}</div>` : ''}
+                </div>`).join('');
         }
 
         function bindLogout() {
@@ -305,12 +377,10 @@
             const checks = currentChecks();
             const groups = groupedChecks(checks);
             const product = state.context?.product || {};
-            const plan = state.context?.plan || {};
             const statusText = 'Kiểm tra KCS';
             const selectedCheck = checks.find((check) => Number(check.id) === Number(state.activeCheckId));
             const previous = state.previousResult;
             const previousDefects = previous?.defects || [];
-            const startedAt = state.inspection?.date_start ? dateText(state.inspection.date_start) : '';
 
             shell(`
                 <section class="sqc-kiosk-workspace ${locked ? 'is-locked' : 'is-unlocked'}">
@@ -326,14 +396,6 @@
                             </button>
                         </div>
                     </div>
-
-                    ${!locked ? `
-                    <div class="sqc-kiosk-inspection-meta">
-                        <span>Sản phẩm:&nbsp;<b>${esc(product.variant_name || product.template_name || '-')}</b></span>
-                        <span>Bắt đầu lúc:&nbsp;<b>${esc(startedAt)}</b></span>
-                        <span>Thời gian tối thiểu:&nbsp;<b>${esc(state.context?.kcs_min_seconds || 30)} giây</b></span>
-                        <span>Kế hoạch:&nbsp;<b>${esc(plan.name || '-')}</b></span>
-                    </div>` : ''}
 
                     ${!locked && previous ? `
                     <div class="sqc-kiosk-history-banner ${previousDefects.length ? 'has-defects' : 'is-clean'}">
@@ -399,6 +461,7 @@
                 </section>`, headerActions());
 
             bindLogout();
+            bindHistoryButton();
             bindChecks();
             bindCanvas();
             const rfidInput = document.querySelector('#rfid_input');
@@ -623,6 +686,7 @@
                             template_name: state.context.product?.template_name || payload.inspection.product.name,
                             variant_id: payload.inspection.product.id,
                             variant_name: payload.inspection.product.name,
+                            sku: payload.inspection.product.sku || state.context.product?.sku || '',
                         };
                     }
                     state.locked = false;

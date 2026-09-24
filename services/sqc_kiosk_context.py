@@ -297,10 +297,13 @@ class SqcKioskContextService:
             'overall_result': result.overall_result,
             'inspect_time': fields.Datetime.to_string(result.inspect_time)
             if result.inspect_time else False,
-            'kcs_start_time': fields.Datetime.to_string(result.kcs_start_time)
-            if result.kcs_start_time else False,
-            'kcs_end_time': fields.Datetime.to_string(result.kcs_end_time)
-            if result.kcs_end_time else False,
+            # t4.sqc.result dung start_time/end_time.
+            # Khong doc result.kcs_start_time/kcs_end_time vi hai field nay
+            # khong ton tai tren model Result hien tai.
+            'kcs_start_time': fields.Datetime.to_string(result.start_time)
+            if result.start_time else False,
+            'kcs_end_time': fields.Datetime.to_string(result.end_time)
+            if result.end_time else False,
             'duration_seconds': result.duration_seconds or 0,
             'inspector': result.inspector_id.display_name,
             'defect_count': len(result.defect_line_ids),
