@@ -1,6 +1,6 @@
 {
     'name': 'SQC Kiosk',
-    'version': '19.0.1.5.5',
+    'version': '19.0.1.5.4',
     'category': 'Quality',
     'summary': 'Hardcoded KCS kiosk interface for SQC inspection workflow',
     'description': """

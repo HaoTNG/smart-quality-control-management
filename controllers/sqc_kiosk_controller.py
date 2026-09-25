@@ -8,7 +8,6 @@ from odoo.exceptions import UserError
 from odoo.tools.mimetypes import guess_mimetype
 
 from ..services.sqc_kiosk_context import SqcKioskContextService
-from ..services.uhf_rfid_gateway import UHFReaderGateway
 
 
 _logger = logging.getLogger(__name__)
@@ -384,97 +383,6 @@ class SqcKioskController(http.Controller):
             })
         except Exception as exc:
             return self._error_response(exc, where='RFID scan')
-
-    def _hardware_kiosk(self, device_uid):
-        kiosk = self._require_kiosk(device_uid)
-        if not self._employee(device_uid):
-            raise UserError('Chưa đăng nhập nhân viên KCS.')
-        return kiosk
-
-    @http.route('/api/kcs-kiosk/rfid-hardware/status/<string:device_uid>', type='http',
-                auth='public', methods=['GET'], csrf=False)
-    def rfid_hardware_status(self, device_uid, **kwargs):
-        try:
-            kiosk = self._hardware_kiosk(device_uid)
-            return self._response({'ok': True, 'gateway_url': UHFReaderGateway.base_url(kiosk),
-                                  'ws_url': UHFReaderGateway.ws_url(kiosk),
-                                  'status': UHFReaderGateway.status(kiosk)})
-        except Exception as exc:
-            return self._error_response(exc, 503, where='RFID Gateway status')
-
-    @http.route('/api/kcs-kiosk/rfid-hardware/mode/<string:device_uid>/<string:mode>', type='http',
-                auth='public', methods=['POST'], csrf=False)
-    def rfid_hardware_mode(self, device_uid, mode, **kwargs):
-        try:
-            kiosk = self._hardware_kiosk(device_uid)
-            return self._response({'ok': True, 'mode': mode, 'result': UHFReaderGateway.set_mode(kiosk, mode)})
-        except Exception as exc:
-            return self._error_response(exc, 400, where='RFID Gateway mode')
-
-    @http.route('/api/kcs-kiosk/rfid-hardware/buzzer/<string:device_uid>/<string:state>', type='http',
-                auth='public', methods=['POST'], csrf=False)
-    def rfid_hardware_buzzer(self, device_uid, state, **kwargs):
-        try:
-            kiosk = self._hardware_kiosk(device_uid)
-            return self._response({'ok': True, 'state': state, 'result': UHFReaderGateway.set_buzzer(kiosk, state)})
-        except Exception as exc:
-            return self._error_response(exc, 400, where='RFID Gateway buzzer')
-
-    @http.route('/api/kcs-kiosk/rfid-hardware/inventory/<string:device_uid>/<string:action>', type='http',
-                auth='public', methods=['POST'], csrf=False)
-    def rfid_hardware_inventory(self, device_uid, action, **kwargs):
-        try:
-            kiosk = self._hardware_kiosk(device_uid)
-            return self._response({'ok': True, 'action': action, 'result': UHFReaderGateway.inventory(kiosk, action)})
-        except Exception as exc:
-            return self._error_response(exc, 400, where='RFID Gateway inventory')
-
-    @http.route('/api/kcs-kiosk/rfid-hardware/read/<string:device_uid>/<string:bank>', type='http',
-                auth='public', methods=['POST'], csrf=False)
-    def rfid_hardware_read(self, device_uid, bank, **kwargs):
-        try:
-            kiosk = self._hardware_kiosk(device_uid)
-            body = self._body()
-            result = UHFReaderGateway.read_memory(
-                kiosk, bank, body.get('words', 6), body.get('word_pointer')
-            )
-            return self._response({'ok': True, 'bank': bank, 'result': result,
-                                  'tag': UHFReaderGateway.normalize_tag(result)})
-        except Exception as exc:
-            return self._error_response(exc, 400, where='RFID Gateway read')
-
-    @http.route('/api/kcs-kiosk/rfid-hardware/write/<string:device_uid>/<string:bank>', type='http',
-                auth='public', methods=['POST'], csrf=False)
-    def rfid_hardware_write(self, device_uid, bank, **kwargs):
-        try:
-            kiosk = self._hardware_kiosk(device_uid)
-            body = self._body()
-            result = UHFReaderGateway.write_memory(
-                kiosk, bank, body.get('hex_data'), body.get('word_pointer'), body.get('access_password')
-            )
-            return self._response({'ok': True, 'bank': bank, 'result': result})
-        except Exception as exc:
-            return self._error_response(exc, 400, where='RFID Gateway write')
-
-    @http.route('/api/kcs-kiosk/rfid-hardware/connect/<string:device_uid>', type='http',
-                auth='public', methods=['POST'], csrf=False)
-    def rfid_hardware_connect(self, device_uid, **kwargs):
-        try:
-            kiosk = self._hardware_kiosk(device_uid)
-            body = self._body()
-            result = UHFReaderGateway.webmin_connect(kiosk, body.get('whitelist') or [])
-            return self._response({'ok': True, 'result': result})
-        except Exception as exc:
-            return self._error_response(exc, 400, where='RFID Gateway webmin connect')
-
-    @http.route('/api/kcs-kiosk/rfid-hardware/power/<string:device_uid>/<int:dbm>', type='http',
-                auth='public', methods=['POST'], csrf=False)
-    def rfid_hardware_power(self, device_uid, dbm, **kwargs):
-        try:
-            kiosk = self._hardware_kiosk(device_uid)
-            return self._response({'ok': True, 'dbm': dbm, 'result': UHFReaderGateway.set_power(kiosk, dbm)})
-        except Exception as exc:
-            return self._error_response(exc, 400, where='RFID Gateway power')
 
     @http.route('/api/kcs-kiosk/state/<string:device_uid>', type='http',
                 auth='public', methods=['GET'], csrf=False)

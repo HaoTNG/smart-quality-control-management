@@ -58,137 +58,6 @@
 
         const api = (path) => `/api/kcs-kiosk${path}`;
 
-        // UHF RFID Gateway integration.
-        // REST is proxied through Odoo; WebSocket is opened directly from the
-        // browser so the kiosk can receive real-time tag events from /ws/tags.
-        state.rfidReader = {
-            ws: null,
-            waiters: [],
-            connecting: null,
-            inventory: false,
-        };
-
-        const hardwareApi = (path) => api(`/rfid-hardware${path}`);
-
-        async function hardwarePost(path, body = {}) {
-            return post(hardwareApi(path), body);
-        }
-
-        function gatewayWsUrl() {
-            return state.context?.hardware?.rfid_gateway_ws_url || '';
-        }
-
-        function extractTag(payload) {
-            if (typeof payload === 'string') return payload.trim();
-            if (!payload || typeof payload !== 'object') return '';
-            for (const key of ['epc', 'EPC', 'tag_epc', 'tagEpc', 'serial_number', 'serial', 'tid', 'TID', 'id']) {
-                const value = payload[key];
-                if (typeof value === 'string' && value.trim()) return value.trim();
-            }
-            for (const key of ['tag', 'data', 'item']) {
-                const nested = payload[key];
-                if (nested && typeof nested === 'object') {
-                    const tag = extractTag(nested);
-                    if (tag) return tag;
-                }
-            }
-            return '';
-        }
-
-        async function connectRfidGateway() {
-            const url = gatewayWsUrl();
-            if (!url) return false;
-            if (state.rfidReader.ws?.readyState === WebSocket.OPEN) return true;
-            if (state.rfidReader.connecting) return state.rfidReader.connecting;
-
-            state.rfidReader.connecting = new Promise((resolve) => {
-                let settled = false;
-                const finish = (value) => {
-                    if (settled) return;
-                    settled = true;
-                    state.rfidReader.connecting = null;
-                    resolve(value);
-                };
-                try {
-                    const ws = new WebSocket(url);
-                    state.rfidReader.ws = ws;
-                    ws.onopen = () => finish(true);
-                    ws.onerror = () => finish(false);
-                    ws.onclose = () => {
-                        if (state.rfidReader.ws === ws) state.rfidReader.ws = null;
-                    };
-                    ws.onmessage = (event) => {
-                        let payload = event.data;
-                        try { payload = JSON.parse(event.data); } catch (_) { /* plain text */ }
-                        const tag = extractTag(payload);
-                        if (!tag) return;
-                        const waiters = state.rfidReader.waiters.splice(0);
-                        waiters.forEach((resolve) => resolve(tag));
-                    };
-                } catch (_) {
-                    finish(false);
-                }
-                window.setTimeout(() => finish(false), 2500);
-            });
-            return state.rfidReader.connecting;
-        }
-
-        async function stopRfidInventory() {
-            if (!state.rfidReader.inventory) return;
-            state.rfidReader.inventory = false;
-            try { await hardwarePost(`/inventory/${encodeURIComponent(deviceUid)}/stop`); } catch (_) {}
-            try { await hardwarePost(`/mode/${encodeURIComponent(deviceUid)}/answer`); } catch (_) {}
-        }
-
-        async function startRfidInventory() {
-            await hardwarePost(`/mode/${encodeURIComponent(deviceUid)}/active`);
-            await hardwarePost(`/inventory/${encodeURIComponent(deviceUid)}/start`);
-            state.rfidReader.inventory = true;
-        }
-
-        async function readRfidFromHardware() {
-            const connected = await connectRfidGateway();
-            if (connected) {
-                const tagPromise = new Promise((resolve, reject) => {
-                    const timer = window.setTimeout(() => {
-                        const index = state.rfidReader.waiters.indexOf(resolve);
-                        if (index >= 0) state.rfidReader.waiters.splice(index, 1);
-                        reject(new Error('Không nhận được thẻ RFID từ đầu đọc trong thời gian chờ.'));
-                    }, 6000);
-                    state.rfidReader.waiters.push((tag) => {
-                        window.clearTimeout(timer);
-                        resolve(tag);
-                    });
-                });
-                try {
-                    await startRfidInventory();
-                    const tag = await tagPromise;
-                    try { await hardwarePost(`/buzzer/${encodeURIComponent(deviceUid)}/on`); } catch (_) {}
-                    window.setTimeout(() => hardwarePost(`/buzzer/${encodeURIComponent(deviceUid)}/off`).catch(() => {}), 180);
-                    return tag;
-                } finally {
-                    await stopRfidInventory();
-                }
-            }
-
-            // Fallback for environments where the browser cannot open ws://:
-            // use the Gateway's direct EPC memory-read endpoint.
-            const payload = await hardwarePost(`/read/${encodeURIComponent(deviceUid)}/epc`, {
-                words: 27,
-            });
-            const tag = extractTag(payload.tag) || extractTag(payload.result);
-            if (!tag) throw new Error('RFID Gateway không trả về EPC hợp lệ.');
-            return tag;
-        }
-
-        async function closeRfidGateway() {
-            await stopRfidInventory();
-            const ws = state.rfidReader.ws;
-            state.rfidReader.waiters.splice(0).forEach((resolve) => resolve(''));
-            state.rfidReader.ws = null;
-            try { ws?.close(); } catch (_) {}
-        }
-
         function shell(body, actions = '') {
             const sku = state.context?.product?.sku || '';
             root.innerHTML = `
@@ -282,7 +151,6 @@
         function bindLogout() {
             document.querySelector('#logout')?.addEventListener('click', async () => {
                 try {
-                    await closeRfidGateway();
                     await post(api(`/logout/${encodeURIComponent(deviceUid)}`));
                 } finally {
                     state.employee = null;
@@ -787,26 +655,21 @@
             const message = document.querySelector('#kiosk_message');
             let rfid = input?.value.trim();
 
+            // Khi không có đầu đọc RFID thật, dùng modal trắng ở giữa màn hình để nhập mã test.
+            if (!rfid) {
+                rfid = await showKioskModal({
+                    title: 'QUÉT RFID SẢN PHẨM',
+                    message: 'Nhập mã RFID để mô phỏng thao tác quét RFID.',
+                    input: true,
+                    okText: 'Xác nhận',
+                    cancelText: 'Hủy',
+                    placeholder: 'Mã RFID sản phẩm',
+                });
+                if (!rfid) return;
+            }
             try {
                 state.busy = true;
-                if (message) message.textContent = rfid ? 'Đang xử lý mã RFID...' : 'Đang quét RFID từ đầu đọc...';
-                if (!rfid) {
-                    try {
-                        rfid = await readRfidFromHardware();
-                    } catch (hardwareError) {
-                        // Gateway không khả dụng -> giữ chế độ mô phỏng thủ công.
-                        rfid = await showKioskModal({
-                            title: 'QUÉT RFID SẢN PHẨM',
-                            message: `${hardwareError.message}\n\nBạn có muốn nhập mã RFID để mô phỏng không?`,
-                            input: true,
-                            okText: 'Xác nhận',
-                            cancelText: 'Hủy',
-                            placeholder: 'Mã RFID sản phẩm',
-                        });
-                        if (!rfid) return;
-                    }
-                }
-                if (message) message.textContent = `Đã nhận RFID: ${rfid}. Đang xử lý...`;
+                if (message) message.textContent = 'Đang đọc RFID...';
                 const payload = await post(api(`/rfid/${encodeURIComponent(deviceUid)}`), {
                     rfid,
                 });
@@ -897,7 +760,6 @@
                 if (payload.setup_state && payload.setup_state !== 'connected') return renderSetup();
                 if (payload.pairing_state === 'disabled') throw new Error('Kiosk đang bị vô hiệu hóa.');
                 if (!payload.authenticated) return renderLogin();
-                connectRfidGateway();
                 if (payload.locked === false) {
                     await refreshInspection(false);
                 } else {
