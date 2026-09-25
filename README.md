@@ -73,3 +73,21 @@ Nếu cùng một lỗi xuất hiện ở nhiều Category/Phase, vị trí củ
 ## Quan trọng
 
 `t4_sqc` và `t4_sqc_kios` trước đây đều có controller `/api/kcs-kiosk/*`. Controller cũ của `t4_sqc` đã được ngắt import để tránh hai controller cùng đăng ký một URL. Runtime Kiosk hiện do `t4_sqc_kios` điều khiển, còn dữ liệu Plan/Document/Phase/Inspection/Result vẫn do `t4_sqc` cung cấp.
+
+
+## UHF RFID Gateway integration
+
+Kiosk now integrates the UHF RFID Virtual Device Hardware Gateway through `t4_sqc_kios/services/uhf_rfid_gateway.py`. Configure **URL RFID Gateway** on each Kiosk Device (default: `http://192.168.1.151:8091`).
+
+Implemented Gateway operations:
+- `GET /api/status`
+- `POST /api/mode/{mode}` (`answer` / `active`)
+- `POST /api/buzzer/{state}` (`on` / `off`)
+- `POST /api/inventory/{action}` (`start` / `stop`)
+- `POST /api/read/{bank}` (`tid`, `epc`, `user`)
+- `POST /api/write/{bank}` (`epc`, `user`)
+- `POST /api/webmin/connect`
+- `POST /api/webmin/power/{dbm}`
+- WebSocket `ws(s)://<gateway>/ws/tags` for real-time tag events.
+
+The kiosk uses the WebSocket for a one-shot RFID scan: it switches the reader to Active Mode, starts inventory, accepts the first EPC event, stops inventory, and sends that EPC to the existing KCS flow. If WebSocket cannot be opened, it falls back to the Gateway direct EPC read API; if the Gateway is unavailable, the existing manual test-RFID modal remains available.

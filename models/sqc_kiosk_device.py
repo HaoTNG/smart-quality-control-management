@@ -25,6 +25,13 @@ class SqcKioskDevice(models.Model):
         string='URL Backend',
         default=lambda self: self.env['ir.config_parameter'].sudo().get_param('web.base.url'),
     )
+    rfid_gateway_url = fields.Char(
+        string='URL RFID Gateway',
+        default=lambda self: self.env['ir.config_parameter'].sudo().get_param(
+            't4_sqc.rfid_gateway_url', 'http://192.168.1.151:8091'
+        ),
+        help='URL của UHF RFID Virtual Device Hardware Gateway, ví dụ http://192.168.1.151:8091.',
+    )
     auth_code = fields.Char(
         string='Mã xác thực',
         copy=False,

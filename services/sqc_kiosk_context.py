@@ -33,6 +33,12 @@ class SqcKioskContextService:
                 ('active', '=', True),
             ], limit=1)
         context = kiosk.get_runtime_context()
+        from .uhf_rfid_gateway import UHFReaderGateway
+        context['hardware'] = {
+            'rfid_gateway_url': UHFReaderGateway.base_url(kiosk),
+            'rfid_gateway_ws_url': UHFReaderGateway.ws_url(kiosk),
+            'rfid_gateway_enabled': bool(kiosk.rfid_gateway_url),
+        }
         context['operator'] = {
             'id': employee.id if employee else False,
             'name': employee.name if employee else False,
