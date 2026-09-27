@@ -8,6 +8,7 @@ from odoo.exceptions import UserError
 from odoo.tools.mimetypes import guess_mimetype
 
 from ..services.sqc_kiosk_context import SqcKioskContextService
+from ..services.rfid_gateway import SqcRfidGatewayService
 
 
 _logger = logging.getLogger(__name__)
@@ -201,6 +202,36 @@ class SqcKioskController(http.Controller):
                 request.session.pop(key, None)
         return self._response({'ok': True})
 
+    @http.route('/api/kcs-kiosk/rfid/scan/<string:device_uid>', type='http',
+                auth='public', methods=['POST'], csrf=False)
+    def rfid_scan(self, device_uid, **kwargs):
+        """Get one real EPC from the physical UHF RFID Gateway.
+
+        The existing /rfid endpoint remains the business operation that turns
+        the scanned EPC into stock.lot -> product -> KCS inspection.
+        """
+        try:
+            kiosk = self._require_kiosk(device_uid)
+            employee = self._employee(device_uid)
+            if not employee:
+                raise UserError('Chưa đăng nhập nhân viên KCS.')
+
+            timeout = (self._body().get('timeout_seconds') or 8)
+            scan = SqcRfidGatewayService.scan(
+                request.env, kiosk, timeout_seconds=timeout
+            )
+            return self._response({
+                'ok': True,
+                'rfid': scan['epc'],
+                'epc': scan['epc'],
+                'antenna': scan.get('antenna'),
+                'rssi_raw': scan.get('rssi_raw'),
+                'at': scan.get('at'),
+                'message': 'Đã đọc RFID thật từ đầu đọc UHF.',
+            })
+        except Exception as exc:
+            return self._error_response(exc, where='RFID Gateway scan')
+
     @http.route('/api/kcs-kiosk/rfid/<string:device_uid>', type='http',
                 auth='public', methods=['POST'], csrf=False)
     def rfid(self, device_uid, **kwargs):
@@ -212,7 +243,7 @@ class SqcKioskController(http.Controller):
             body = self._body()
             rfid = (body.get('rfid') or body.get('tid') or '').strip()
             if not rfid:
-                raise UserError('Vui lòng nhập mã RFID giả lập.')
+                raise UserError('Vui lòng quét RFID của sản phẩm.')
 
             inspection_id = request.session.get(self.SESSION_INSPECTION)
             active_rfid = request.session.get(self.SESSION_RFID)

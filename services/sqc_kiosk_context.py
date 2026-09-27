@@ -87,23 +87,54 @@ class SqcKioskContextService:
         return env['t4.sqc.result']
 
     @classmethod
-    def _resolve_rfid_context(cls, env, kiosk, rfid):
-        """Resolve RFID -> stock.lot -> product -> KCS plan/document."""
-        inspection_model = env['t4.sqc.inspection'].sudo()
-        lot = inspection_model._find_lot(serial_number=rfid)
-        plan = kiosk._find_plan()
-        product = lot.product_id
+    def _find_or_create_lot(cls, env, product, serial_number):
+        """Tìm hoặc tạo Product Item (stock.lot) với serial = tagID.
 
-        if plan.product_tmpl_id and product.product_tmpl_id != plan.product_tmpl_id:
+        Product KHÔNG được suy ra từ lot: Product luôn đến từ Kế hoạch KCS
+        của kiosk (xem _resolve_rfid_context). Tag chỉ là serial number của
+        Product Item đó, nên nếu tag lần đầu được quét (chưa có stock.lot
+        tương ứng) thì phải tạo mới, không được báo lỗi "không tìm thấy".
+        """
+        Lot = env['stock.lot'].sudo()
+        lot = Lot.search([
+            ('name', '=', serial_number),
+            ('product_id', '=', product.id),
+        ], limit=1)
+        if lot:
+            return lot
+
+        # Tag đã được dùng cho Product Item của sản phẩm khác: đây là lỗi
+        # thao tác thật (trùng tag) chứ không phải "lần đầu quét", nên vẫn
+        # phải chặn lại thay vì âm thầm tạo lot thứ hai trùng serial.
+        conflicting = Lot.search([
+            ('name', '=', serial_number),
+            ('product_id', '!=', product.id),
+        ], limit=1)
+        if conflicting:
             raise UserError(
-                'RFID "%s" thuộc sản phẩm "%s", không thuộc Kế hoạch KCS "%s".'
-                % (rfid, product.display_name, plan.display_name)
+                'RFID "%s" đã được gán cho Product Item của sản phẩm khác '
+                '("%s"), không phải "%s" theo Kế hoạch KCS hiện tại.'
+                % (serial_number, conflicting.product_id.display_name, product.display_name)
             )
-        if plan.product_id and plan.product_id != product:
-            raise UserError(
-                'RFID "%s" thuộc biến thể "%s", nhưng Kế hoạch KCS đang yêu cầu "%s".'
-                % (rfid, product.display_name, plan.product_id.display_name)
-            )
+
+        return Lot.create({
+            'name': serial_number,
+            'product_id': product.id,
+            'company_id': (product.company_id.id if product.company_id else env.company.id),
+        })
+
+    @classmethod
+    def _resolve_rfid_context(cls, env, kiosk, rfid):
+        """Resolve Kiosk -> Kế hoạch KCS -> Product, rồi tìm/tạo stock.lot.
+
+        Product luôn lấy từ Kế hoạch KCS đã gắn cho kiosk (kiosk._find_plan()
+        + kiosk._resolve_product()), KHÔNG suy ngược từ tag/serial. Tag chỉ
+        được dùng làm serial number (name) của stock.lot: tạo mới nếu đây là
+        lần đầu quét tag đó.
+        """
+        plan = kiosk._find_plan()
+        product = kiosk._resolve_product(plan)
+        lot = cls._find_or_create_lot(env, product, rfid)
 
         Document = env['t4.sqc.document'].sudo()
         document = env['t4.sqc.document']

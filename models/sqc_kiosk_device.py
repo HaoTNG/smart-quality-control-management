@@ -25,6 +25,21 @@ class SqcKioskDevice(models.Model):
         string='URL Backend',
         default=lambda self: self.env['ir.config_parameter'].sudo().get_param('web.base.url'),
     )
+    rfid_gateway_url = fields.Char(
+        string='URL RFID Gateway',
+        default=lambda self: self.env['ir.config_parameter'].sudo().get_param(
+            't4_sqc_kios.rfid_gateway_url',
+            'http://127.0.0.1:8090',
+        ),
+        help=(
+            'URL của FastAPI UHF RFID Gateway. Gateway phải chạy trên máy '
+            'có đầu đọc RFID. Ví dụ http://127.0.0.1:8090 (t4_sqc_terminal/app, '
+            'gateway phần cứng thật) hoặc http://127.0.0.1:8091 '
+            '(t4_sqc_terminal/virtual_device, Mock Simulator dùng để test '
+            'không cần phần cứng — xem docker/Dockerfile expose port 8091), '
+            'hoặc http://rfid-gateway:8090 khi chạy Docker với tên service.'
+        ),
+    )
     auth_code = fields.Char(
         string='Mã xác thực',
         copy=False,

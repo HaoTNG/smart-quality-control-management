@@ -14,6 +14,7 @@
             busy: false,
             activeCheckId: null,
             previousResult: null,
+            lastScannedRfid: '',
         };
 
         const esc = (value) => String(value ?? '')
@@ -57,6 +58,42 @@
         };
 
         const api = (path) => `/api/kcs-kiosk${path}`;
+
+        // ------------------------------------------------------------
+        // Chống "double touch" trên màn hình cảm ứng.
+        // Nguyên nhân: sau khi ngón tay rời màn hình (touchend), một số
+        // trình duyệt/driver màn hình cảm ứng vẫn tự phát sinh thêm một
+        // sự kiện "click" tương thích chuột (~ngay sau đó) để giữ tương
+        // thích với các trang không xử lý touch. Nếu ta xử lý click đó
+        // như một lượt bấm mới, một lần chạm sẽ bị tính thành 2 lần
+        // (thêm 2 dấu X, tick rồi tự untick lại...). Cách xử lý:
+        //   1) Xử lý ngay ở touchend + preventDefault() để chặn click
+        //      "ma" phát sinh theo sau.
+        //   2) Phòng hờ trường hợp trình duyệt vẫn phát sinh click đó,
+        //      dùng một mốc thời gian để bỏ qua bất kỳ lượt bấm nào đến
+        //      quá gần lượt vừa xử lý (ví dụ < 400ms) trên cùng phần tử.
+        function tapPoint(event) {
+            const touch = event.changedTouches && event.changedTouches[0];
+            return touch
+                ? {clientX: touch.clientX, clientY: touch.clientY}
+                : {clientX: event.clientX, clientY: event.clientY};
+        }
+
+        function addTapListener(el, handler) {
+            const GUARD_MS = 400;
+            let lastHandledAt = 0;
+            const run = (event) => {
+                const now = Date.now();
+                if (now - lastHandledAt < GUARD_MS) return;
+                lastHandledAt = now;
+                handler(event, tapPoint(event));
+            };
+            el.addEventListener('touchend', (event) => {
+                event.preventDefault();
+                run(event);
+            }, {passive: false});
+            el.addEventListener('click', run);
+        }
 
         function shell(body, actions = '') {
             const sku = state.context?.product?.sku || '';
@@ -159,6 +196,7 @@
                     state.locked = true;
                     state.activeCheckId = null;
                     state.previousResult = null;
+                    state.lastScannedRfid = '';
                     renderLogin();
                 }
             });
@@ -305,6 +343,46 @@
             });
         }
 
+        // Modal chọn lỗi khi nhân viên bấm lên áo TRƯỚC khi tick chọn lỗi bên
+        // trái. Cho phép làm theo thứ tự bất kỳ: chọn lỗi rồi bấm vị trí (như
+        // cũ), HOẶC bấm vị trí trước rồi chọn lỗi ở đây — dấu X vẫn luôn được
+        // gắn với đúng 1 lỗi cụ thể để màn Repair biết chính xác cần sửa gì.
+        function showCheckPickerModal(checks) {
+            return new Promise((resolve) => {
+                document.querySelector('#sqc_kiosk_modal')?.remove();
+                const groups = groupedChecks(checks);
+                document.body.insertAdjacentHTML('beforeend', `
+                    <div id="sqc_kiosk_modal" class="sqc-kiosk-modal-backdrop">
+                        <div class="sqc-kiosk-modal sqc-kiosk-picker-modal" role="dialog" aria-modal="true">
+                            <div class="sqc-kiosk-modal-title">CHỌN LỖI CHO VỊ TRÍ NÀY</div>
+                            <div class="sqc-kiosk-modal-message">Bạn vừa bấm một vị trí trên áo. Hãy chọn lỗi tương ứng với vị trí đó.</div>
+                            <div class="sqc-kiosk-picker-list">
+                                ${groups.map((group) => `
+                                    <div class="sqc-kiosk-picker-group">
+                                        <div class="sqc-kiosk-picker-group-title">${esc(group.name)}</div>
+                                        ${group.checks.map((check) => `
+                                            <button type="button" class="sqc-kiosk-picker-item" data-picker-check-id="${esc(check.id || '')}">
+                                                ${esc(check.defect?.name || check.name || 'Lỗi')}
+                                            </button>`).join('')}
+                                    </div>`).join('')}
+                            </div>
+                            <div class="sqc-kiosk-modal-actions">
+                                <button id="sqc_picker_cancel" class="sqc-kiosk-modal-secondary">Huỷ</button>
+                            </div>
+                        </div>
+                    </div>`);
+                const modal = document.querySelector('#sqc_kiosk_modal');
+                const finish = (value) => { modal?.remove(); resolve(value); };
+                modal.querySelectorAll('[data-picker-check-id]').forEach((button) => {
+                    button.addEventListener('click', () => finish(Number(button.dataset.pickerCheckId)));
+                });
+                document.querySelector('#sqc_picker_cancel').onclick = () => finish(null);
+                modal.addEventListener('click', (event) => {
+                    if (event.target === modal) finish(null);
+                });
+            });
+        }
+
         function checkPoints(check) {
             if (!check || check.result !== 'fail') return [];
             const points = Array.isArray(check.location_points) ? check.location_points : [];
@@ -313,18 +391,22 @@
                 .filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y));
         }
 
-        // Chỉ hiện dấu X của lỗi đang được chọn. Vị trí của các lỗi khác vẫn được
-        // lưu trên hệ thống, chỉ ẩn khỏi canvas cho đến khi chọn lại lỗi đó.
+        // Hiển thị TẤT CẢ vị trí của tất cả lỗi đã được ghi nhận.
+        // activeCheckId chỉ quyết định lỗi nào sẽ nhận vị trí mới; nó KHÔNG
+        // được dùng để ẩn marker của các lỗi khác.
+        //
+        // Mỗi marker vẫn giữ checkId + index, nên khi bấm vào marker ta có thể
+        // xác định chính xác vị trí đó thuộc lỗi nào và xoá đúng vị trí đó mà
+        // không ảnh hưởng đến các lỗi/marker còn lại.
         function markerData() {
-            const active = currentChecks().find((check) => Number(check.id) === Number(state.activeCheckId));
-            return checkPoints(active).map((point) => ({
-                checkId: active.id,
-                defectName: active.defect?.name || 'Lỗi',
+            return currentChecks().flatMap((check) => checkPoints(check).map((point) => ({
+                checkId: check.id,
+                defectName: check.defect?.name || check.name || 'Lỗi',
                 x: point.x,
                 y: point.y,
                 index: point.index,
                 side: point.side,
-            }));
+            })));
         }
 
         function markerHtml(marker) {
@@ -390,7 +472,6 @@
                             ${!locked ? `<strong>${esc(product.variant_name || product.template_name || '')}</strong>` : ''}
                         </div>
                         <div class="sqc-kiosk-rfid-box">
-                            <input id="rfid_input" class="sqc-kiosk-rfid-hidden" autocomplete="off" aria-label="RFID" />
                             <button id="rfid_button" class="sqc-kiosk-primary sqc-kiosk-scan-button">
                                 ${locked ? 'QUÉT RFID SẢN PHẨM' : 'QUÉT RFID LẦN 2 / LƯU KẾT QUẢ'}
                             </button>
@@ -423,11 +504,12 @@
                                             const failed = check.result === 'fail';
                                             const saved = checkPoints(check).length;
                                             return `
-                                                <div class="sqc-kiosk-check-row ${failed ? 'is-checked' : ''} ${active ? 'is-active' : ''} ${saved ? 'is-saved' : ''} ${locked ? 'disabled' : ''}"
+                                                <div class="sqc-kiosk-check-row ${(failed || active) ? 'is-checked' : ''} ${active ? 'is-active' : ''} ${saved ? 'is-saved' : ''} ${locked ? 'disabled' : ''}"
                                                      data-check-row="${esc(check.id || '')}">
                                                     <input type="checkbox"
+                                                           tabindex="-1"
                                                            data-check-id="${esc(check.id || '')}"
-                                                           ${failed ? 'checked' : ''}
+                                                           ${(failed || active) ? 'checked' : ''}
                                                            ${locked ? 'disabled' : ''}/>
                                                     <button type="button" class="sqc-kiosk-check-label" data-select-check="${esc(check.id || '')}">
                                                         <b>${esc(check.defect?.name || check.name || 'Lỗi')}</b>
@@ -439,7 +521,7 @@
                                 <div class="sqc-kiosk-active-defect">
                                     ${selectedCheck
                                         ? `Đang đánh dấu:&nbsp;<b>${esc(selectedCheck.defect?.name || 'Lỗi')}</b>&nbsp;(${checkPoints(selectedCheck).length}&nbsp;vị trí)`
-                                        : 'Chọn một lỗi ở bên trái để bắt đầu đánh dấu vị trí.'}
+                                        : 'Chọn một lỗi bên trái, hoặc bấm thẳng lên áo rồi chọn lỗi sau.'}
                                 </div>
                             </div>
                         </section>
@@ -449,7 +531,7 @@
                                 <div class="sqc-kiosk-panel-title">VỊ TRÍ KIỂM TRA</div>
                                 <span>${selectedCheck
                                     ? `Bấm lên áo để đánh dấu: <b>${esc(selectedCheck.defect?.name || 'Lỗi')}</b>`
-                                    : 'Chọn một lỗi bên trái để bắt đầu đánh dấu'}</span>
+                                    : 'Bấm lên áo để đánh dấu vị trí lỗi (chọn lỗi trước hoặc sau đều được)'}</span>
                             </div>
                             ${renderProductCanvas()}
                         </aside>
@@ -464,22 +546,33 @@
             bindHistoryButton();
             bindChecks();
             bindCanvas();
-            const rfidInput = document.querySelector('#rfid_input');
             const rfidButton = document.querySelector('#rfid_button');
             rfidButton.onclick = () => handleRfid();
-            rfidInput.onkeydown = (event) => {
-                if (event.key === 'Enter') handleRfid();
-            };
-            // RFID reader thuong gui du lieu nhu ban phim. Input duoc an khoi UI nhung van nhan du lieu.
-            rfidInput.focus();
         }
 
         function checkById(id) {
             return currentChecks().find((check) => Number(check.id) === Number(id));
         }
 
-        // Chọn một lỗi để ghi nhận vị trí. Lỗi đang chọn trước đó tự bỏ tick và
-        // dấu X của nó ẩn khỏi canvas, nhưng vị trí đã bấm vẫn được lưu.
+        // Bấm 1 lần vào dòng lỗi (bất kỳ chỗ nào trên dòng, kể cả ô vuông) sẽ:
+        // - Nếu lỗi này đang TẮT: bật lên NGAY (ô vuông tích luôn) và bắt đầu
+        //   ghi nhận vị trí trên áo — không cần bấm thêm lần 2.
+        // - Nếu lỗi này đang BẬT (đã tích/đang active): bấm lại để TẮT — coi
+        //   như xác nhận lỗi đã hết, xoá các vị trí đã đánh dấu.
+        function toggleCheckRow(checkId) {
+            const check = checkById(checkId);
+            if (!check || state.locked) return;
+            const isOn = Number(state.activeCheckId) === Number(checkId) || check.result === 'fail';
+            if (isOn) {
+                deactivateCheck(checkId);
+            } else {
+                activateCheck(checkId);
+            }
+        }
+
+        // Chọn một lỗi để ghi nhận vị trí. Lỗi đang chọn trước đó vẫn giữ
+        // nguyên trạng thái và các dấu X trên canvas; chỉ đổi lỗi nhận vị trí
+        // mới thành activeCheckId.
         function activateCheck(checkId) {
             const check = checkById(checkId);
             if (!check || state.locked) return;
@@ -492,34 +585,25 @@
                 : 'Đã chọn lỗi "' + name + '". Bây giờ hãy bấm các vị trí lỗi trên hình chiếc áo.');
         }
 
+        // Bỏ tích một lỗi = xác nhận lỗi này đã hết / không còn ghi nhận vị trí.
+        async function deactivateCheck(checkId) {
+            if (state.busy || !state.inspection) return;
+            const check = checkById(checkId);
+            if (!check) return;
+            const message = document.querySelector('#kiosk_message');
+            try {
+                await answerCheck(checkId, false, [], message);
+                if (Number(state.activeCheckId) === checkId) state.activeCheckId = null;
+                await refreshInspection(true);
+            } catch (error) {
+                message.textContent = error.message;
+            }
+        }
+
         function bindChecks() {
             document.querySelectorAll('[data-check-row]').forEach((row) => {
-                row.addEventListener('click', (event) => {
-                    if (event.target.closest('[data-check-id]')) return;
-                    activateCheck(row.dataset.checkRow);
-                });
-            });
-
-            document.querySelectorAll('[data-check-id]').forEach((checkbox) => {
-                checkbox.addEventListener('change', async () => {
-                    if (state.locked || !state.inspection || state.busy) return;
-                    const checkId = Number(checkbox.dataset.checkId);
-                    const check = checkById(checkId);
-                    if (!check) return;
-                    const message = document.querySelector('#kiosk_message');
-                    try {
-                        if (checkbox.checked) {
-                            activateCheck(checkId);
-                            return;
-                        }
-                        // Bo tick = xac nhan loi nay da duoc sua / khong con loi.
-                        await answerCheck(checkId, false, [], message);
-                        if (Number(state.activeCheckId) === checkId) state.activeCheckId = null;
-                        await refreshInspection(true);
-                    } catch (error) {
-                        checkbox.checked = check.result === 'fail';
-                        message.textContent = error.message;
-                    }
+                addTapListener(row, () => {
+                    toggleCheckRow(row.dataset.checkRow);
                 });
             });
         }
@@ -544,12 +628,11 @@
             });
             if (state.locked) return;
 
-            canvas.addEventListener('click', async (event) => {
+            addTapListener(canvas, async (event, point) => {
                 const marker = event.target.closest('.sqc-canvas-marker');
                 const message = document.querySelector('#kiosk_message');
 
                 if (marker) {
-                    event.preventDefault();
                     const checkId = Number(marker.dataset.markerCheckId);
                     const pointIndex = Number(marker.dataset.markerIndex);
                     const check = checkById(checkId);
@@ -565,22 +648,32 @@
                     return;
                 }
 
-                const activeId = Number(state.activeCheckId);
-                if (!activeId) {
-                    message.textContent = 'Hãy chọn một lỗi ở bên trái trước khi bấm lên hình chiếc áo.';
-                    return;
-                }
-                const check = checkById(activeId);
-                if (!check) return;
-
                 const frame = event.target.closest('.sqc-canvas-frame');
                 const image = frame?.querySelector('.product_image_side');
                 if (!frame || !image) return;
                 const rect = image.getBoundingClientRect();
-                const x = ((event.clientX - rect.left) / rect.width) * 100;
-                const y = ((event.clientY - rect.top) / rect.height) * 100;
+                const x = ((point.clientX - rect.left) / rect.width) * 100;
+                const y = ((point.clientY - rect.top) / rect.height) * 100;
                 if (x < 0 || x > 100 || y < 0 || y > 100) return;
                 const side = frame.dataset.canvasSide === 'back' ? 'back' : 'front';
+
+                let activeId = Number(state.activeCheckId);
+                if (!activeId) {
+                    // Bấm lên áo trước khi chọn lỗi bên trái: cho làm luôn,
+                    // rồi hỏi ngay lỗi tương ứng với vị trí vừa bấm — không
+                    // bắt buộc phải chọn lỗi trước mới cho bấm vị trí.
+                    const checks = currentChecks();
+                    if (!checks.length) {
+                        message.textContent = 'Quy trình KCS chưa có tick box.';
+                        return;
+                    }
+                    const pickedId = await showCheckPickerModal(checks);
+                    if (!pickedId) return;
+                    activeId = pickedId;
+                    state.activeCheckId = pickedId;
+                }
+                const check = checkById(activeId);
+                if (!check) return;
 
                 const points = Array.isArray(check.location_points) ? [...check.location_points] : [];
                 points.push({x: Number(x.toFixed(4)), y: Number(y.toFixed(4)), side});
@@ -651,33 +744,35 @@
 
         async function handleRfid() {
             if (state.busy) return;
-            const input = document.querySelector('#rfid_input');
-            const message = document.querySelector('#kiosk_message');
-            let rfid = input?.value.trim();
 
-            // Khi không có đầu đọc RFID thật, dùng modal trắng ở giữa màn hình để nhập mã test.
-            if (!rfid) {
-                rfid = await showKioskModal({
-                    title: 'QUÉT RFID SẢN PHẨM',
-                    message: 'Nhập mã RFID để mô phỏng thao tác quét RFID.',
-                    input: true,
-                    okText: 'Xác nhận',
-                    cancelText: 'Hủy',
-                    placeholder: 'Mã RFID sản phẩm',
-                });
-                if (!rfid) return;
-            }
+            const message = document.querySelector('#kiosk_message');
             try {
                 state.busy = true;
-                if (message) message.textContent = 'Đang đọc RFID...';
-                const payload = await post(api(`/rfid/${encodeURIComponent(deviceUid)}`), {
-                    rfid,
-                });
+                if (message) message.textContent = 'Đang chờ đầu đọc RFID...';
+
+                // The browser no longer simulates an RFID serial number.
+                // Odoo asks the physical FastAPI gateway for one EPC, then
+                // sends that EPC through the existing KCS business endpoint.
+                const scan = await post(
+                    api(`/rfid/scan/${encodeURIComponent(deviceUid)}`),
+                    {timeout_seconds: 8},
+                );
+                const rfid = String(scan.epc || scan.rfid || '').trim().toUpperCase();
+                if (!rfid) throw new Error('Đầu đọc RFID không trả về EPC.');
+
+                state.lastScannedRfid = rfid;
+                if (message) message.textContent = `Đã đọc RFID: ${rfid}. Đang tải thông tin sản phẩm...`;
+
+                const payload = await post(
+                    api(`/rfid/${encodeURIComponent(deviceUid)}`),
+                    {rfid},
+                );
+
                 if (payload.mode === 'start') {
                     state.inspection = payload.inspection;
                     state.previousResult = payload.previous_result || null;
+
                     // RFID -> stock.lot -> product is the source of truth.
-                    // Do not keep showing the kiosk-plan fallback variant.
                     if (payload.inspection?.product) {
                         state.context = state.context || {};
                         const currentTemplateId = state.context.product?.template_id || false;
@@ -691,7 +786,6 @@
                     }
                     state.locked = false;
                     state.activeCheckId = null;
-                    if (input) input.value = '';
                     renderInspectionScreen(payload.message);
                 } else if (payload.mode === 'confirm_duration') {
                     const seconds = Number(payload.duration_seconds || 0);
@@ -721,10 +815,6 @@
                 if (message) message.textContent = error.message;
             } finally {
                 state.busy = false;
-                if (input) {
-                    input.value = '';
-                    input.focus();
-                }
             }
         }
 
@@ -733,6 +823,7 @@
             state.locked = true;
             state.activeCheckId = null;
             state.previousResult = null;
+            state.lastScannedRfid = '';
             await loadContext();
             renderInspectionScreen(result
                 ? `${message || 'Đã lưu KCS thành công.'} Sẵn sàng quét sản phẩm tiếp theo.`
