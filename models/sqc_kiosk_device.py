@@ -276,7 +276,7 @@ class SqcKioskDevice(models.Model):
                 'template_name': plan.product_tmpl_id.display_name,
                 'variant_id': product.id,
                 'variant_name': product.display_name,
-                'sku': product.default_code or plan.product_tmpl_id.default_code or '',
+                'sku': product.sku or plan.product_tmpl_id.sku or '',
             },
             'document': {
                 'id': document.id,

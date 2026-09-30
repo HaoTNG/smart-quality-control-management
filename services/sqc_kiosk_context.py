@@ -345,6 +345,9 @@ class SqcKioskContextService:
                 'location': line.location or '',
                 'location_points': line.location_points or [],
                 'note': line.note or '',
+                'is_defect': bool(line.is_defect),
+                # Số vị trí lỗi đã đánh dấu (tối thiểu 1) - dùng cho lịch sử KCS.
+                'quantity': len(line.location_points or []) or 1,
             } for line in result.defect_line_ids],
         }
 

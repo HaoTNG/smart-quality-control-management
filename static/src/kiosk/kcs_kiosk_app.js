@@ -15,6 +15,11 @@
             activeCheckId: null,
             previousResult: null,
             lastScannedRfid: '',
+            historyOpen: false,
+            historyAnimate: false,
+            history: {loading: false, results: [], error: ''},
+            // Bộ đếm giây KCS: {elapsed (giây tại lúc đồng bộ), syncedAt (performance.now()), minSeconds}
+            timer: null,
         };
 
         const esc = (value) => String(value ?? '')
@@ -96,93 +101,220 @@
         }
 
         function shell(body, actions = '') {
-            const sku = state.context?.product?.sku || '';
+            // Header chỉ hiển thị mã SKU (không còn tên/variant sản phẩm).
+            const sku = state.employee ? (state.context?.product?.sku || '') : '';
             root.innerHTML = `
                 <main class="sqc-kiosk-app">
                     <header class="sqc-kiosk-header">
                         <div class="sqc-kiosk-brand">
                             <span class="sqc-kiosk-eyebrow">SQC KCS</span>
-                            <strong>${esc(state.employee?.name || '')}</strong>
-                            ${sku ? `<span class="sqc-kiosk-sku-badge">SKU:&nbsp;<b>${esc(sku)}</b></span>` : ''}
                         </div>
-                        <div class="sqc-kiosk-header-actions">${actions}</div>
+                        <div class="sqc-kiosk-header-right">
+                            ${sku ? `<div class="sqc-kiosk-sku" title="Mã SKU sản phẩm"><span>SKU</span><b>${esc(sku)}</b></div>` : ''}
+                            <div class="sqc-kiosk-header-actions">${actions}</div>
+                        </div>
                     </header>
                     ${body}
                 </main>`;
         }
 
+        const HISTORY_ICON = `
+            <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor"
+                 stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 3-6.7"/>
+                <path d="M3 4v5h5"/>
+                <path d="M12 7v5l3 2"/>
+            </svg>`;
+
         function headerActions() {
             const canViewHistory = !!(state.inspection && !state.locked);
-            const historyAttrs = canViewHistory
-                ? ''
+            const attrs = canViewHistory
+                ? 'title="Lịch sử KCS"'
                 : 'disabled title="Quét RFID sản phẩm để xem lịch sử KCS"';
             return `
-                <button id="history_btn" class="sqc-kiosk-outline" ${historyAttrs}>LỊCH SỬ KCS</button>
-                <button id="logout" class="sqc-kiosk-outline">Đăng xuất</button>`;
+                <button id="history_btn" type="button" aria-label="Lịch sử KCS"
+                        class="sqc-kiosk-icon-btn ${state.historyOpen ? 'is-active' : ''}" ${attrs}>${HISTORY_ICON}</button>
+                ${userMenuHtml()}`;
+        }
+
+        // Vòng tròn avatar (ảnh nhân viên trong module Employees của Odoo) ở góc
+        // phải ngoài cùng. Bấm vào để mở dropdown, trong đó có nút Đăng xuất.
+        function userMenuHtml() {
+            const employee = state.employee;
+            if (!employee) return '';
+            const initial = String(employee.name || '?').trim().charAt(0).toUpperCase() || '?';
+            const face = employee.avatar
+                ? `<img src="${esc(employee.avatar)}" alt="" draggable="false"/>`
+                : `<span>${esc(initial)}</span>`;
+            return `
+                <div class="sqc-kiosk-user">
+                    <button id="user_menu_btn" type="button" class="sqc-kiosk-avatar-btn"
+                            aria-haspopup="menu" aria-expanded="false"
+                            aria-label="Tài khoản" title="${esc(employee.name || '')}">${face}</button>
+                    <div id="user_menu_dropdown" class="sqc-kiosk-user-dropdown" role="menu" hidden>
+                        <div class="sqc-kiosk-user-name">${esc(employee.name || '')}</div>
+                        <button id="logout" type="button" role="menuitem" class="sqc-kiosk-user-logout">Đăng xuất</button>
+                    </div>
+                </div>`;
+        }
+
+        function setUserMenu(open) {
+            const button = document.querySelector('#user_menu_btn');
+            const dropdown = document.querySelector('#user_menu_dropdown');
+            if (!button || !dropdown) return;
+            dropdown.hidden = !open;
+            button.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
+
+        function bindUserMenu() {
+            document.querySelector('#user_menu_btn')?.addEventListener('click', (event) => {
+                event.stopPropagation();
+                const dropdown = document.querySelector('#user_menu_dropdown');
+                setUserMenu(!!dropdown?.hidden);
+            });
+        }
+
+        // ------------------------------------------------------------
+        // Bộ đếm giây KCS (từ lúc quét RFID lần 1). Mốc thời gian lấy từ
+        // server (elapsed_seconds) nên không lệch nếu đồng hồ tablet sai;
+        // sau đó tự chạy bằng performance.now().
+        function formatDuration(totalSeconds) {
+            const total = Math.max(0, Math.floor(totalSeconds));
+            const pad = (n) => String(n).padStart(2, '0');
+            return `${pad(Math.floor(total / 3600))}:${pad(Math.floor((total % 3600) / 60))}:${pad(total % 60)}`;
+        }
+
+        function syncKcsTimer(inspection) {
+            if (!inspection || inspection.elapsed_seconds === undefined) {
+                state.timer = null;
+                return;
+            }
+            const minSeconds = Number(inspection.min_seconds ?? state.context?.kcs_min_seconds ?? 30) || 0;
+            state.timer = {
+                elapsed: Number(inspection.elapsed_seconds) || 0,
+                syncedAt: performance.now(),
+                minSeconds,
+            };
+        }
+
+        function clearKcsTimer() {
+            state.timer = null;
+        }
+
+        function kcsTimerHtml() {
+            return `
+                <div id="kcs_timer" class="sqc-kiosk-kcs-timer is-waiting" title="Thời gian KCS tính từ lúc quét RFID lần 1">
+                    <span class="sqc-kiosk-kcs-timer-label">Thời gian</span>
+                    <b id="kcs_timer_value">00:00:00</b>
+                    <span id="kcs_timer_hint" class="sqc-kiosk-kcs-timer-hint"></span>
+                </div>`;
+        }
+
+        function updateKcsTimer() {
+            const box = document.querySelector('#kcs_timer');
+            if (!box || !state.timer) return;
+            const {elapsed, syncedAt, minSeconds} = state.timer;
+            const seconds = elapsed + (performance.now() - syncedAt) / 1000;
+            const reached = seconds >= minSeconds;
+            box.classList.toggle('is-reached', reached);
+            box.classList.toggle('is-waiting', !reached);
+            const value = box.querySelector('#kcs_timer_value');
+            const hint = box.querySelector('#kcs_timer_hint');
+            if (value) value.textContent = formatDuration(seconds);
+            if (hint) {
+                hint.textContent = reached
+                    ? 'Đã đủ thời gian tối thiểu'
+                    : `Còn ${Math.ceil(minSeconds - seconds)}s (tối thiểu ${minSeconds}s)`;
+            }
+        }
+
+        function resetHistory() {
+            state.historyOpen = false;
+            state.historyAnimate = false;
+            state.history = {loading: false, results: [], error: ''};
         }
 
         function bindHistoryButton() {
             document.querySelector('#history_btn')?.addEventListener('click', () => {
                 if (!state.inspection || state.locked) return;
-                showHistoryModal();
+                if (state.historyOpen) closeHistory(); else openHistory();
             });
+            document.querySelector('#history_exit')?.addEventListener('click', closeHistory);
         }
 
-        async function showHistoryModal() {
-            const product = state.context?.product || {};
+        function closeHistory() {
+            resetHistory();
+            renderInspectionScreen(document.querySelector('#kiosk_message')?.textContent || '');
+        }
+
+        // Bấm biểu tượng đồng hồ: lịch sử "xả xuống" ở khung bên trái (thay cho
+        // danh sách lỗi), hình áo bên phải giữ nguyên.
+        async function openHistory() {
             const serial = state.inspection?.serial_number || '';
-            document.querySelector('#sqc_kiosk_modal')?.remove();
-            document.body.insertAdjacentHTML('beforeend', `
-                <div id="sqc_kiosk_modal" class="sqc-kiosk-modal-backdrop">
-                    <div class="sqc-kiosk-modal sqc-kiosk-history-modal" role="dialog" aria-modal="true">
-                        <div class="sqc-kiosk-modal-title">LỊCH SỬ KCS</div>
-                        <div class="sqc-kiosk-history-subtitle">
-                            <span>${esc(product.variant_name || product.template_name || '')}</span>
-                            ${product.sku ? `<span>SKU:&nbsp;<b>${esc(product.sku)}</b></span>` : ''}
-                            ${serial ? `<span>Mã RFID:&nbsp;<b>${esc(serial)}</b></span>` : ''}
-                        </div>
-                        <div id="history_list" class="sqc-kiosk-history-list">
-                            <div class="sqc-kiosk-muted sqc-kiosk-history-empty">Đang tải...</div>
-                        </div>
-                        <div class="sqc-kiosk-modal-actions">
-                            <button id="history_close" class="sqc-kiosk-modal-primary">Đóng</button>
-                        </div>
-                    </div>
-                </div>`);
-            const modal = document.querySelector('#sqc_kiosk_modal');
-            const close = () => modal?.remove();
-            document.querySelector('#history_close').onclick = close;
-            modal.addEventListener('click', (event) => {
-                if (event.target === modal) close();
-            });
-            document.addEventListener('keydown', function onKey(event) {
-                if (event.key === 'Escape') { close(); document.removeEventListener('keydown', onKey); }
-            });
+            state.historyOpen = true;
+            state.historyAnimate = true;
+            state.history = {loading: true, results: [], error: ''};
+            renderInspectionScreen(document.querySelector('#kiosk_message')?.textContent || '');
             try {
                 const payload = await get(api(`/history/${encodeURIComponent(deviceUid)}?q=${encodeURIComponent(serial)}`));
-                renderHistoryList(payload.results || []);
+                // Server trả mới -> cũ; hiển thị KCS Lần 1 (cũ nhất) -> Lần N (mới nhất).
+                const results = [...(payload.results || [])].reverse();
+                state.history = {loading: false, results, error: ''};
             } catch (error) {
-                const list = document.querySelector('#history_list');
-                if (list) list.innerHTML = `<div class="sqc-kiosk-muted sqc-kiosk-history-empty">${esc(error.message)}</div>`;
+                state.history = {loading: false, results: [], error: error.message};
+            }
+            if (state.historyOpen) {
+                state.historyAnimate = false;
+                renderInspectionScreen(document.querySelector('#kiosk_message')?.textContent || '');
             }
         }
 
-        function renderHistoryList(results) {
-            const list = document.querySelector('#history_list');
-            if (!list) return;
-            if (!results.length) {
-                list.innerHTML = '<div class="sqc-kiosk-muted sqc-kiosk-history-empty">Chưa có lịch sử KCS cho sản phẩm này.</div>';
-                return;
+        // Gộp các lỗi cùng tên và cộng số lượng: "Chỉ thừa: 4".
+        function historyDefectRows(item) {
+            const counts = new Map();
+            (item.defects || [])
+                .filter((defect) => defect.is_defect !== false)
+                .forEach((defect) => {
+                    const name = defect.name || 'Lỗi';
+                    counts.set(name, (counts.get(name) || 0) + (Number(defect.quantity) || 1));
+                });
+            return [...counts.entries()];
+        }
+
+        function renderHistoryPanel() {
+            const {loading, results, error} = state.history;
+            let body;
+            if (loading) {
+                body = '<div class="sqc-kiosk-muted sqc-kiosk-history-empty">Đang tải...</div>';
+            } else if (error) {
+                body = `<div class="sqc-kiosk-muted sqc-kiosk-history-empty">${esc(error)}</div>`;
+            } else if (!results.length) {
+                body = '<div class="sqc-kiosk-muted sqc-kiosk-history-empty">Chưa có lịch sử KCS cho sản phẩm này.</div>';
+            } else {
+                body = results.map((item, index) => {
+                    const rows = historyDefectRows(item);
+                    return `
+                        <article class="sqc-kiosk-history-card ${item.overall_result === 'fail' ? 'is-fail' : 'is-pass'}">
+                            <div class="sqc-kiosk-history-card-top">
+                                <span class="sqc-kiosk-history-pill">KCS Lần ${index + 1}</span>
+                                <span class="sqc-kiosk-history-time">${esc(dateText(item.inspect_time))}</span>
+                            </div>
+                            <div class="sqc-kiosk-history-lines">
+                                ${rows.length
+                                    ? rows.map(([name, qty]) => `<div>${esc(name)}: <b>${esc(qty)}</b></div>`).join('')
+                                    : '<div class="sqc-kiosk-muted">Không ghi nhận lỗi</div>'}
+                            </div>
+                        </article>`;
+                }).join('');
             }
-            list.innerHTML = results.map((item) => `
-                <div class="sqc-kiosk-history-row ${item.overall_result === 'fail' ? 'is-fail' : 'is-pass'}">
-                    <div class="sqc-kiosk-history-row-top">
-                        <b>${esc(item.inspect_time || '-')}</b>
-                        <span class="sqc-kiosk-history-tag">${item.overall_result === 'fail' ? 'FAIL' : 'PASS'}</span>
+            return `
+                <section class="sqc-kiosk-checklist-panel sqc-kiosk-history-panel ${state.historyAnimate ? 'is-opening' : ''}">
+                    <div class="sqc-kiosk-panel-heading">
+                        <div class="sqc-kiosk-panel-title">LỊCH SỬ LỖI</div>
+                        <button id="history_exit" type="button" class="sqc-kiosk-history-exit">Thoát</button>
                     </div>
-                    <div class="sqc-kiosk-history-row-mid">Người kiểm:&nbsp;${esc(item.inspector || '-')} &middot; ${esc(item.defect_count)}&nbsp;lỗi</div>
-                    ${item.defects?.length ? `<div class="sqc-kiosk-history-row-defects">${item.defects.map((d) => `<span>${esc(d.name)}</span>`).join('')}</div>` : ''}
-                </div>`).join('');
+                    <div class="sqc-kiosk-checklist-body sqc-kiosk-history-cards">${body}</div>
+                </section>`;
         }
 
         function bindLogout() {
@@ -197,6 +329,8 @@
                     state.activeCheckId = null;
                     state.previousResult = null;
                     state.lastScannedRfid = '';
+                    clearKcsTimer();
+                    resetHistory();
                     renderLogin();
                 }
             });
@@ -458,7 +592,6 @@
             const locked = state.locked || !state.inspection;
             const checks = currentChecks();
             const groups = groupedChecks(checks);
-            const product = state.context?.product || {};
             const statusText = 'Kiểm tra KCS';
             const selectedCheck = checks.find((check) => Number(check.id) === Number(state.activeCheckId));
             const previous = state.previousResult;
@@ -469,8 +602,8 @@
                     <div class="sqc-kiosk-workspace-top">
                         <div class="sqc-kiosk-process-title">
                             <span>${esc(statusText)}</span>
-                            ${!locked ? `<strong>${esc(product.variant_name || product.template_name || '')}</strong>` : ''}
                         </div>
+                        ${locked ? '' : kcsTimerHtml()}
                         <div class="sqc-kiosk-rfid-box">
                             <button id="rfid_button" class="sqc-kiosk-primary sqc-kiosk-scan-button">
                                 ${locked ? 'QUÉT RFID SẢN PHẨM' : 'QUÉT RFID LẦN 2 / LƯU KẾT QUẢ'}
@@ -490,6 +623,7 @@
                     </div>` : ''}
 
                     <div class="sqc-kiosk-inspection-layout">
+                        ${state.historyOpen && !locked ? renderHistoryPanel() : `
                         <section class="sqc-kiosk-checklist-panel">
                             <div class="sqc-kiosk-panel-heading">
                                 <div class="sqc-kiosk-panel-title">DANH SÁCH LỖI</div>
@@ -524,7 +658,7 @@
                                         : 'Chọn một lỗi bên trái, hoặc bấm thẳng lên áo rồi chọn lỗi sau.'}
                                 </div>
                             </div>
-                        </section>
+                        </section>`}
 
                         <aside class="sqc-kiosk-shirt-panel">
                             <div class="sqc-kiosk-panel-heading">
@@ -542,12 +676,15 @@
                     </div>
                 </section>`, headerActions());
 
+            state.historyAnimate = false;
             bindLogout();
+            bindUserMenu();
             bindHistoryButton();
             bindChecks();
             bindCanvas();
             const rfidButton = document.querySelector('#rfid_button');
             rfidButton.onclick = () => handleRfid();
+            updateKcsTimer();
         }
 
         function checkById(id) {
@@ -559,11 +696,17 @@
         //   ghi nhận vị trí trên áo — không cần bấm thêm lần 2.
         // - Nếu lỗi này đang BẬT (đã tích/đang active): bấm lại để TẮT — coi
         //   như xác nhận lỗi đã hết, xoá các vị trí đã đánh dấu.
+        // Bấm 1 lần vào dòng lỗi:
+        // - Nếu dòng này CHƯA active (kể cả đã tích hay chưa tích): chuyển
+        //   sang chọn dòng này để xem/tiếp tục đánh dấu — KHÔNG xoá gì cả,
+        //   dù dòng đó đã có sẵn vị trí từ trước.
+        // - Nếu dòng này ĐANG active (đang được chọn): bấm lại để TẮT hẳn —
+        //   coi như xác nhận lỗi đã hết, xoá các vị trí đã đánh dấu.
         function toggleCheckRow(checkId) {
             const check = checkById(checkId);
             if (!check || state.locked) return;
-            const isOn = Number(state.activeCheckId) === Number(checkId) || check.result === 'fail';
-            if (isOn) {
+            const isActive = Number(state.activeCheckId) === Number(checkId);
+            if (isActive) {
                 deactivateCheck(checkId);
             } else {
                 activateCheck(checkId);
@@ -739,6 +882,7 @@
             state.employee = payload.employee;
             state.inspection = payload.inspection;
             state.locked = !!payload.locked;
+            syncKcsTimer(payload.inspection);
             if (render) renderInspectionScreen();
         }
 
@@ -770,6 +914,7 @@
 
                 if (payload.mode === 'start') {
                     state.inspection = payload.inspection;
+                    syncKcsTimer(payload.inspection);
                     state.previousResult = payload.previous_result || null;
 
                     // RFID -> stock.lot -> product is the source of truth.
@@ -786,6 +931,7 @@
                     }
                     state.locked = false;
                     state.activeCheckId = null;
+                    resetHistory();
                     renderInspectionScreen(payload.message);
                 } else if (payload.mode === 'confirm_duration') {
                     const seconds = Number(payload.duration_seconds || 0);
@@ -824,6 +970,8 @@
             state.activeCheckId = null;
             state.previousResult = null;
             state.lastScannedRfid = '';
+            clearKcsTimer();
+            resetHistory();
             await loadContext();
             renderInspectionScreen(result
                 ? `${message || 'Đã lưu KCS thành công.'} Sẵn sàng quét sản phẩm tiếp theo.`
@@ -857,6 +1005,7 @@
                     state.inspection = null;
                     state.locked = true;
                     state.previousResult = null;
+                    clearKcsTimer();
                 }
                 renderInspectionScreen();
             } catch (error) {
@@ -866,6 +1015,18 @@
         }
 
         window.addEventListener('resize', fitCanvas);
+        // Đóng dropdown avatar khi bấm ra ngoài hoặc nhấn Esc.
+        document.addEventListener('click', (event) => {
+            if (!event.target.closest('.sqc-kiosk-user')) setUserMenu(false);
+        });
+        document.addEventListener('touchend', (event) => {
+            if (!event.target.closest('.sqc-kiosk-user')) setUserMenu(false);
+        }, {passive: true});
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') setUserMenu(false);
+        });
+        // Bộ đếm giây KCS chạy mỗi 250ms, chỉ cập nhật chữ (không render lại cả màn hình).
+        setInterval(updateKcsTimer, 250);
         start();
     }
 

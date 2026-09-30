@@ -7,7 +7,7 @@ Hard-coded KCS kiosk UI for Odoo 19. Không sử dụng Screen Builder.
 1. Kiosk có UUID tự sinh.
 2. UUID lấy Nhà xưởng, Chuyền, Vị trí và Kế hoạch KCS.
 3. Kế hoạch KCS cung cấp thời gian, Sản phẩm, Variant và Tài liệu KCS.
-4. Tài liệu KCS + Công đoạn KCS + Category lỗi + Document line tạo checklist.
+4. Kiosk hiển thị toàn bộ lỗi đang sử dụng trong hệ thống làm checklist.
 5. Nhân viên đăng nhập -> đi thẳng vào màn hình KCS; không có màn hình thông tin thiết bị/kế hoạch trung gian.
 6. Màn hình KCS ban đầu bị khóa. Checklist vẫn được render nhưng checkbox/áo không tương tác.
 7. Quét RFID lần 1 -> tìm Product Item trong `stock.lot` theo Serial/RFID, lấy đúng Product/Variant + Tài liệu KCS, rồi tạo/mở `t4.sqc.inspection` và mở khóa.
@@ -52,13 +52,7 @@ Employee phải có Odoo User liên kết. Luồng login không phụ thuộc `h
 
 ### Quy trình KCS
 
-Trong **Tài liệu KCS**:
-
-1. Tab tiêu chí: tạo Document line gồm Category, Lỗi, Vị trí kiểm tra, Hướng dẫn.
-2. Tab **Công đoạn KCS**: tạo ít nhất một công đoạn và gán Category lỗi.
-3. Kiosk chỉ đưa Document line thuộc Category của công đoạn hiện tại vào checklist.
-
-Nếu cùng một lỗi xuất hiện ở nhiều Category/Phase, vị trí của Phase hiện tại được lấy đúng từ Document line thuộc Category đó, không lấy nhầm line của Phase khác.
+Trong **Tài liệu KCS**: tab tiêu chí dùng để tạo Document line (Category, Lỗi, Vị trí kiểm tra, Hướng dẫn). Kiosk luôn hiển thị toàn bộ lỗi đang sử dụng trong hệ thống, không còn cấu hình công đoạn.
 
 ## API runtime
 

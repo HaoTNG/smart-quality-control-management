@@ -61,6 +61,38 @@ class SqcKioskController(http.Controller):
         return employee, inspection
 
     @staticmethod
+    def _employee_payload(employee, code=None):
+        """Thông tin nhân viên gửi cho Kiosk, kèm avatar (hr.employee) dạng data URI."""
+        payload = {'id': employee.id, 'name': employee.name, 'avatar': ''}
+        if code is not None:
+            payload['code'] = code
+        try:
+            raw = employee.sudo().avatar_128
+            if raw:
+                raw_b64 = raw.decode() if isinstance(raw, bytes) else raw
+                data = base64.b64decode(raw_b64)
+                if b'<svg' in data[:512].lower():
+                    mimetype = 'image/svg+xml'
+                else:
+                    mimetype = guess_mimetype(data, default='image/png')
+                payload['avatar'] = 'data:%s;base64,%s' % (mimetype, raw_b64)
+        except Exception:
+            _logger.exception('KCS Kiosk: cannot read avatar of employee %s', employee.id)
+        return payload
+
+    @staticmethod
+    def _inspection_payload(inspection):
+        """inspection._to_dict() + số giây đã trôi qua (tính theo đồng hồ server)
+        và thời gian KCS tối thiểu để Kiosk hiển thị bộ đếm giây."""
+        data = inspection._to_dict()
+        elapsed = 0.0
+        if inspection.date_start:
+            elapsed = max(0.0, (fields.Datetime.now() - inspection.date_start).total_seconds())
+        data['elapsed_seconds'] = round(elapsed, 1)
+        data['min_seconds'] = request.env['t4.sqc.config'].get_int('kcs_min_seconds')
+        return data
+
+    @staticmethod
     def _response(payload, status=200):
         return request.make_json_response(payload, status=status)
 
@@ -120,10 +152,7 @@ class SqcKioskController(http.Controller):
                 'ok': True,
                 'authenticated': True,
                 'locked': not bool(inspection_id),
-                'employee': {
-                    'id': employee.id,
-                    'name': employee.name,
-                },
+                'employee': self._employee_payload(employee),
                 'context': SqcKioskContextService.build(request.env, kiosk, employee),
             })
         except Exception as exc:
@@ -177,11 +206,7 @@ class SqcKioskController(http.Controller):
             context = SqcKioskContextService.build(request.env, kiosk, employee)
             return self._response({
                 'ok': True,
-                'employee': {
-                    'id': employee.id,
-                    'name': employee.name,
-                    'code': credential.code,
-                },
+                'employee': self._employee_payload(employee, code=credential.code),
                 'context': context,
                 'locked': True,
                 'message': 'Đăng nhập thành công. Vui lòng quét RFID để bắt đầu.',
@@ -259,7 +284,7 @@ class SqcKioskController(http.Controller):
                     'ok': True,
                     'mode': 'start',
                     'locked': False,
-                    'inspection': inspection._to_dict(),
+                    'inspection': self._inspection_payload(inspection),
                     'previous_result': (
                         SqcKioskContextService.serialize_result(previous_result)
                         if previous_result else False
@@ -428,7 +453,7 @@ class SqcKioskController(http.Controller):
             if not inspection_id:
                 return self._response({
                     'ok': True,
-                    'employee': {'id': employee.id, 'name': employee.name},
+                    'employee': self._employee_payload(employee),
                     'inspection': False,
                     'locked': True,
                 })
@@ -441,15 +466,15 @@ class SqcKioskController(http.Controller):
                 request.session[self.SESSION_RFID] = False
                 return self._response({
                     'ok': True,
-                    'employee': {'id': employee.id, 'name': employee.name},
+                    'employee': self._employee_payload(employee),
                     'inspection': False,
                     'locked': True,
                 })
 
             return self._response({
                 'ok': True,
-                'employee': {'id': employee.id, 'name': employee.name},
-                'inspection': inspection._to_dict(),
+                'employee': self._employee_payload(employee),
+                'inspection': self._inspection_payload(inspection),
                 'locked': False,
             })
         except Exception as exc:
