@@ -1,6 +1,6 @@
 # Tài liệu Frontend Kiosk KCS (`t4_sqc_kios`)
 
-Tài liệu mô tả phần giao diện kiosk chạy trên trình duyệt của thiết bị KCS: cấu trúc file, luồng màn hình, trạng thái, các API frontend gọi và quy ước dữ liệu. Nội dung dựa trên code `t4_sqc_kios` (Odoo 19), version `19.0.1.5.5`.
+Tài liệu mô tả phần giao diện kiosk chạy trên trình duyệt của thiết bị KCS: cấu trúc file, luồng màn hình, trạng thái, các API frontend gọi và quy ước dữ liệu. Nội dung dựa trên code `t4_sqc_kios` (Odoo 19), version `19.0.1.6.0`.
 
 > Dữ liệu cần từ đầu đọc RFID (EPC, TID, ...) xem file riêng: `README_RFID_TERMINAL.md`.
 
@@ -14,6 +14,7 @@ Tài liệu mô tả phần giao diện kiosk chạy trên trình duyệt của 
 
 - Kiosk là một trang web **hard-code** (HTML sinh bằng JavaScript thuần, không dùng OWL, không dùng Screen Builder), chạy tại `/kcs-kiosk/<UUID>`.
 - Trang là `auth='public'`. Phiên đăng nhập nhân viên lưu trong **session Odoo** (cookie), không lưu ở trình duyệt.
+- UUID trên URL chỉ để định tuyến, **không phải mật khẩu**: mọi trang/API kiểm cookie terminal `sqc_terminal_token` phải thuộc đúng thiết bị có UUID đó. Không có cookie hoặc UUID không khớp → API trả `401` `{"ok": false, "code": "terminal_required"}`; trang `/kcs-kiosk/<UUID khác>` tự chuyển về UUID của terminal.
 - Frontend **không gọi trực tiếp** đầu đọc RFID. Trình duyệt gọi Odoo, Odoo gọi RFID Gateway.
 - Dữ liệu KCS (Plan, Tài liệu, Lỗi, Inspection, Result) thuộc module `t4_sqc`. `t4_sqc_kios` chỉ cung cấp giao diện và controller `/api/kcs-kiosk/*`.
 
@@ -50,7 +51,7 @@ Trình duyệt kiosk ──► Odoo t4_sqc_kios ──► RFID Gateway ──►
 | URL | Mô tả |
 | :--- | :--- |
 | `/sqc-kiosk/connect` (hoặc `/kiosk/connect`) | Nhập mã đăng ký để ghép terminal (trình duyệt) với hệ thống |
-| `/sqc-kiosk` | Có cookie terminal hợp lệ thì redirect sang `/kcs-kiosk/<UUID>`; chưa có thì về `/sqc-kiosk/connect`; bị vô hiệu thì hiện thông báo |
+| `/sqc-kiosk` | Có cookie terminal hợp lệ thì redirect sang `/kcs-kiosk/<UUID>`; chưa có thì về `/sqc-kiosk/connect`; bị vô hiệu thì hiện thông báo (cookie được giữ để kích hoạt lại) |
 | `/kcs-kiosk/<UUID>` | Màn hình KCS |
 
 Cookie terminal: tên `sqc_terminal_token`, `httponly`, `SameSite=Lax`, sống 1 năm. Server chỉ lưu **hash SHA-256** của token.
@@ -85,7 +86,7 @@ Khởi động (start())
 Khi tải lại trang, nếu session còn lượt KCS đang chạy (`locked === false`), frontend gọi `GET /state/<uuid>` để **khôi phục** lượt đó.
 
 ### 4.1. Màn đăng nhập
-- Nhập `Mã nhân viên` và `Mật khẩu` (thông tin Kiosk, cấu hình ở **SQC Kiosk > Nhân viên Kiosk**, không dùng `hr.employee.barcode`).
+- Nhập `Mã nhân viên` (10 số) và `PIN` (6 số) của **Nhân viên KCS** (`t4.sqc.employee`, menu SQC › KCS › Nhân viên KCS). Sai PIN 5 lần khóa 5 phút; nhân viên KCS chỉ vào terminal KCS, nhân viên Sửa chữa chỉ vào terminal Sửa chữa.
 - Nhấn Enter ở ô mật khẩu cũng đăng nhập.
 
 ### 4.2. Màn KCS (hai khu vực)
@@ -180,7 +181,7 @@ Hàm `addTapListener` xử lý ở `touchend` + `preventDefault()` để chặn 
 ```
 
 - Ảnh dùng URL `/api/kcs-kiosk/document-image/<uuid>?side=front|back&v=<version>`; `v` được frontend dùng làm **cache-buster** để tránh trình duyệt sử dụng ảnh cũ; backend không cần xử lý giá trị này.
-- Khi chưa đăng nhập, `GET /context` chỉ trả `authenticated:false`, `setup_state`, `pairing_state`, `uuid`.
+- Khi chưa đăng nhập, `GET /context` chỉ trả `authenticated:false`, `setup_state` (luôn `connected`), `pairing_state`, `uuid`. Frontend dựa vào `pairing_state`: `unconfigured` = chờ quản trị viên setup, `disabled` = bị vô hiệu hóa.
 
 ### 7.2. `inspection` (từ `rfid` mode `start` và `GET /state`)
 
@@ -281,8 +282,9 @@ Tất cả dưới `/api/kcs-kiosk`, dùng `credentials: 'same-origin'`, body JS
 | Method | API | Chức năng | Dữ liệu đưa vào | Dữ liệu backend trả lại |
 | :---: | :--- | :--- | :--- | :--- |
 | GET | `/context/<uuid>` | Lấy cấu hình + trạng thái đăng nhập | UUID kiosk | Kiosk, plan, product, document, employee, trạng thái |
-| POST | `/setup/<uuid>` | Thiết lập kết nối Backend | `backend_url`, `auth_code` | Trạng thái thiết lập |
-| POST | `/login/<uuid>` | Đăng nhập nhân viên | `code`, `password` | Nhân viên + context |
+| POST | `/setup/<uuid>` | Giữ cho client cũ: terminal đăng ký bằng mã nên luôn đã kết nối | (bỏ qua) | `setup_state: "connected"`, `pairing_state` |
+| POST | `/heartbeat/<uuid>` | Gửi ~5 phút/lần; chỉ ghi nhận Online khi còn phiên nhân viên | Không có | `authenticated`, `pairing_state` |
+| POST | `/login/<uuid>` | Đăng nhập nhân viên | `code`, `password` (hoặc `pin`) | Nhân viên + context |
 | POST | `/logout/<uuid>` | Đăng xuất | Không có | `ok` |
 | POST | `/rfid/scan/<uuid>` | Yêu cầu Odoo đọc một RFID từ Gateway | `timeout_seconds` (mặc định 8, giới hạn 1–30) | EPC + thông tin đọc |
 | POST | `/rfid/<uuid>` | Bắt đầu/kết thúc lượt KCS | EPC + `confirm_short_duration?` | `mode` + inspection/result |
@@ -310,8 +312,8 @@ Chi tiết `POST /rfid/<uuid>`:
 
 | Cấu hình | Nơi đặt | Ghi chú |
 | :--- | :--- | :--- |
-| Kiosk (UUID, Nhà xưởng, Chuyền, Vị trí, Kế hoạch KCS) | **SQC Kiosk > Kiosk Devices** | Nên gắn trực tiếp Kế hoạch KCS để UUID xác định duy nhất kế hoạch |
-| Nhân viên Kiosk (Employee, Mã, Mật khẩu) | **SQC Kiosk > Nhân viên Kiosk** | Employee phải có Odoo User liên kết |
+| Thiết bị (Nhà xưởng, Chuyền, Vị trí) | **Kiosk › Thiết bị** | Kế hoạch KCS không gắn vào thiết bị: lấy kế hoạch **Đang thực hiện** đúng Xưởng + Chuyền và đang trong khoảng thời gian. Máy phải "Chuyển sang sẵn sàng" và "Đưa vào sử dụng" mới đăng nhập được |
+| Nhân viên KCS (Họ tên, Quyền) | **SQC › KCS › Nhân viên KCS** (`t4_sqc`) | Tự sinh Mã 10 số + PIN 6 số, không cần tài khoản Odoo |
 | URL RFID Gateway | Trường `rfid_gateway_url` trên kiosk, hoặc tham số hệ thống `t4_sqc_kios.rfid_gateway_url` | Mặc định `http://127.0.0.1:8090`. Virtual Device dùng cổng `8091` |
 | Thời gian KCS tối thiểu | Cấu hình `kcs_min_seconds` của `t4_sqc` | Mặc định 30 giây |
 | Hình sản phẩm | **Tài liệu KCS** (ảnh mặt trước / mặt sau) | Thiếu ảnh thì canvas hiện "Chưa có hình ảnh sản phẩm" |

@@ -6,7 +6,8 @@
         <field name="arch" type="xml">
             <form string="Tạo mã đăng ký terminal">
                 <group>
-                    <field name="enrollment_code" class="oe_inline" readonly="1" force_save="1"/>
+                    <field name="category_id" options="{'no_create': True}" readonly="enrollment_code != False"/>
+                    <field name="enrollment_code" widget="CopyClipboardChar" class="font-monospace" readonly="1" force_save="1"/>
                     <field name="expires_at" readonly="1"/>
                 </group>
                 <div class="alert alert-info" role="alert">
@@ -29,7 +30,7 @@
 
     <menuitem id="menu_t4_sqc_kiosk_enrollment_code"
               name="Tạo mã đăng ký terminal"
-              parent="t4_sqc.menu_t4_sqc_kcs"
+              parent="t4_sqc.menu_t4_sqc_kiosk"
               action="action_t4_sqc_kiosk_terminal_enrollment_wizard"
               sequence="6"
               groups="t4_sqc.group_sqc_qa_manager,t4_sqc_kios.group_t4_sqc_kcs_manager"/>

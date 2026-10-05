@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="device_category_kcs" model="t4.sqc.kiosk.device.category">
+        <field name="name">KCS</field>
+        <field name="code">KCS</field>
+        <field name="terminal_type">kcs</field>
+        <field name="max_devices">20</field>
+        <field name="sequence">10</field>
+    </record>
+
+    <record id="device_category_sc" model="t4.sqc.kiosk.device.category">
+        <field name="name">Sửa chữa</field>
+        <field name="code">SC</field>
+        <field name="terminal_type">repair</field>
+        <field name="max_devices">10</field>
+        <field name="sequence">20</field>
+    </record>
+</odoo>

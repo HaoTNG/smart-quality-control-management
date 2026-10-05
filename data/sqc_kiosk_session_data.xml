@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Phiên đăng nhập nhân viên trên Kiosk.
+    Chỉnh timeout tại: Settings > Technical > System Parameters (bật Developer Mode).
+    noupdate="1": nâng cấp module không ghi đè giá trị đã chỉnh.
+-->
+<odoo noupdate="1">
+
+    <!-- Số phút không hoạt động trước khi phiên nhân viên tự đóng -->
+    <record id="param_session_timeout_minutes" model="ir.config_parameter">
+        <field name="key">t4_sqc_kios.session_timeout_minutes</field>
+        <field name="value">30</field>
+    </record>
+
+    <!-- Trạng thái kết nối theo heartbeat cuối (kiosk gửi ~5 phút/lần):
+         <= online_minutes: Online; <= offline_minutes: Cảnh báo; lâu hơn: Offline. -->
+    <record id="param_connection_online_minutes" model="ir.config_parameter">
+        <field name="key">t4_sqc_kios.connection_online_minutes</field>
+        <field name="value">6</field>
+    </record>
+
+    <record id="param_connection_offline_minutes" model="ir.config_parameter">
+        <field name="key">t4_sqc_kios.connection_offline_minutes</field>
+        <field name="value">15</field>
+    </record>
+
+    <record id="ir_cron_sqc_kiosk_close_expired_sessions" model="ir.cron">
+        <field name="name">SQC Kiosk: Đóng phiên nhân viên hết hạn</field>
+        <field name="model_id" ref="model_t4_sqc_kiosk_device_session"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_close_expired()</field>
+        <field name="user_id" ref="base.user_root"/>
+        <field name="interval_number">5</field>
+        <field name="interval_type">minutes</field>
+        <field name="priority">5</field>
+    </record>
+
+</odoo>

@@ -788,3 +788,55 @@
     touch-action: pan-y;
 }
 .sqc-kiosk-history-cards > .sqc-kiosk-history-card { flex: 0 0 auto; }
+
+/* ============================================================
+   Trang kết nối terminal (/sqc-kiosk/connect) - giữ bản local vì
+   nhánh test chưa có màn hình này.
+   ============================================================ */
+.sqc-terminal-connect-page {
+    --sqc-ink: #16233F;
+    --sqc-ink-soft: #4B5875;
+    --sqc-muted: #8890A0;
+    --sqc-line: #E3E5EA;
+    --sqc-radius-sm: 10px;
+    justify-content: center;
+    align-items: center;
+}
+.sqc-terminal-connect-page #sqc_terminal_connect_root { width: 100%; display: flex; justify-content: center; padding: 16px; }
+.sqc-kiosk-login-card.sqc-terminal-connect-card {
+    display: block;
+    width: 100%;
+    max-width: 460px;
+    margin: 0;
+    padding: 36px 32px 28px;
+}
+.sqc-terminal-connect-card .sqc-kiosk-eyebrow {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .14em;
+    color: var(--sqc-muted);
+    margin-bottom: 8px;
+}
+.sqc-terminal-connect-card .sqc-kiosk-login-title { font-size: 24px; margin: 0 0 8px; text-align: left; color: var(--sqc-ink); }
+.sqc-terminal-connect-hint { font-size: 14.5px; line-height: 1.55; color: var(--sqc-ink-soft); margin-bottom: 24px; }
+.sqc-terminal-connect-form { display: grid; gap: 8px; }
+.sqc-terminal-connect-form label { margin-top: 0; font-size: 13px; color: var(--sqc-ink-soft); }
+.sqc-kiosk-login-card .sqc-terminal-connect-form input.sqc-enrollment-code-input {
+    min-height: 46px;
+    border: 1.5px solid var(--sqc-line);
+    border-radius: var(--sqc-radius-sm);
+    padding: 8px 14px;
+    font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    font-size: 16px;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+}
+.sqc-kiosk-login-card .sqc-terminal-connect-form input.sqc-enrollment-code-input::placeholder { letter-spacing: .06em; text-transform: none; }
+.sqc-terminal-connect-help { font-size: 12.5px; line-height: 1.45; color: var(--sqc-muted); }
+.sqc-terminal-connect-form button { width: 100%; margin-top: 16px; }
+.sqc-terminal-connect-card .sqc-kiosk-message { min-height: 0; margin-top: 12px; text-align: center; }
+.sqc-terminal-connect-card .sqc-kiosk-message:empty { display: none; }
+
+@media (max-width: 520px) {
+    .sqc-kiosk-login-card.sqc-terminal-connect-card { padding: 28px 20px 22px; }
+}

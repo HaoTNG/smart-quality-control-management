@@ -1,7 +1,8 @@
 from odoo import http
 from odoo.http import request
+from odoo.service.model import PG_CONCURRENCY_EXCEPTIONS_TO_RETRY
 
-from ..services.sqc_kiosk_context import SqcKioskContextService
+from ..models.sqc_kiosk_device_category import SqcKioskCapacityError
 from ..services.terminal_service import SqcKioskTerminalService
 
 
@@ -11,11 +12,10 @@ class SqcKioskTerminalController(http.Controller):
         return SqcKioskTerminalService.get_terminal(request.env, token)
 
     def _render_connect(self):
-        response = request.render(
+        return request.render(
             't4_sqc_kios.kiosk_terminal_page',
             {'terminal': False, 'mode': 'enroll'},
         )
-        return response
 
     def _terminal_response(self, terminal, token):
         response = request.make_json_response({
@@ -60,50 +60,16 @@ class SqcKioskTerminalController(http.Controller):
                 payload.get('enrollment_code', ''),
                 payload.get('browser_info', ''),
             )
+        except PG_CONCURRENCY_EXCEPTIONS_TO_RETRY:
+            # Hai máy đăng ký cùng danh mục một lúc: để Odoo chạy lại request
+            # với dữ liệu mới thay vì trả lỗi (xem _reserve_capacity).
+            raise
+        except SqcKioskCapacityError as exc:
+            return request.make_json_response(
+                {'error': str(exc), 'code': 'capacity_full'}, status=409
+            )
         except Exception:
             return request.make_json_response(
                 {'error': 'Mã xác thực không hợp lệ hoặc đã hết hạn.'}, status=400
             )
         return self._terminal_response(terminal, token)
-
-    @http.route(
-        '/sqc-kiosk',
-        type='http',
-        auth='public',
-        website=False,
-        sitemap=False,
-    )
-    def kiosk_page(self, **kwargs):
-        terminal = self._get_terminal()
-        if terminal and terminal.pairing_state == 'disabled':
-            response = request.render(
-                't4_sqc_kios.kiosk_terminal_page',
-                {'terminal': False, 'mode': 'disabled'},
-            )
-            response.delete_cookie(
-                SqcKioskTerminalService.COOKIE_NAME,
-                path='/',
-            )
-            return response
-        if not terminal:
-            return request.redirect('/sqc-kiosk/connect')
-        SqcKioskTerminalService.touch(terminal)
-        return request.redirect('/kcs-kiosk/%s' % terminal.device_uid)
-
-    @http.route(
-        '/api/sqc-kiosk/context',
-        type='http',
-        auth='public',
-        methods=['GET'],
-        csrf=False,
-    )
-    def kiosk_context(self, **kwargs):
-        terminal = self._get_terminal()
-        if not terminal or terminal.pairing_state != 'ready':
-            return request.make_json_response(
-                {'error': 'Terminal chưa sẵn sàng.'}, status=401
-            )
-        SqcKioskTerminalService.touch(terminal)
-        return request.make_json_response(
-            SqcKioskContextService.build(request.env, terminal, request.env.user)
-        )

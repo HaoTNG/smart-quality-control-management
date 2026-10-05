@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!--
+        Danh mục thiết bị nằm cùng nhóm Thiết bị; các trạng thái được lọc
+        trong Tất cả thiết bị / Trạng thái thiết bị.
+    -->
+    <menuitem id="menu_t4_sqc_kios_root"
+              name="Kiosk"
+              sequence="55"
+              groups="group_t4_sqc_kcs_manager"/>
+
+    <!-- Thiết bị -->
+    <menuitem id="menu_t4_sqc_kiosk_device_root"
+              name="Thiết bị"
+              parent="menu_t4_sqc_kios_root"
+              sequence="10"
+              groups="group_t4_sqc_kcs_manager"/>
+    <menuitem id="menu_t4_sqc_kiosk_device_all"
+              name="Tất cả thiết bị"
+              parent="menu_t4_sqc_kiosk_device_root"
+              action="action_t4_sqc_kiosk_device"
+              sequence="10"
+              groups="group_t4_sqc_kcs_manager"/>
+    <menuitem id="menu_t4_sqc_kiosk_device_status"
+              name="Trạng thái thiết bị"
+              parent="menu_t4_sqc_kiosk_device_root"
+              action="action_t4_sqc_kiosk_device_status"
+              sequence="20"
+              groups="group_t4_sqc_kcs_manager"/>
+    <menuitem id="menu_t4_sqc_kiosk_category_root"
+              name="Danh mục"
+              parent="menu_t4_sqc_kiosk_device_root"
+              action="action_t4_sqc_kiosk_device_category"
+              sequence="30"
+              groups="group_t4_sqc_kcs_manager"/>
+
+    <!-- Đăng ký thiết bị -->
+    <menuitem id="menu_t4_sqc_kiosk_enrollment_root"
+              name="Đăng ký thiết bị"
+              parent="menu_t4_sqc_kios_root"
+              sequence="30"
+              groups="group_t4_sqc_kcs_manager"/>
+    <menuitem id="menu_t4_sqc_kiosk_history_codes"
+              name="Lịch sử đăng ký"
+              parent="menu_t4_sqc_kiosk_enrollment_root"
+              action="action_t4_sqc_kiosk_enrollment_code_history"
+              sequence="10"
+              groups="group_t4_sqc_kcs_manager"/>
+
+    <!-- Giám sát kết nối -->
+    <menuitem id="menu_t4_sqc_kiosk_monitor_root"
+              name="Giám sát"
+              parent="menu_t4_sqc_kios_root"
+              sequence="40"
+              groups="group_t4_sqc_kcs_manager"/>
+    <menuitem id="menu_t4_sqc_kiosk_monitor_online"
+              name="Đang online"
+              parent="menu_t4_sqc_kiosk_monitor_root"
+              action="action_t4_sqc_kiosk_device_online"
+              sequence="10"
+              groups="group_t4_sqc_kcs_manager"/>
+    <menuitem id="menu_t4_sqc_kiosk_monitor_offline"
+              name="Mất kết nối"
+              parent="menu_t4_sqc_kiosk_monitor_root"
+              action="action_t4_sqc_kiosk_device_offline"
+              sequence="20"
+              groups="group_t4_sqc_kcs_manager"/>
+    <menuitem id="menu_t4_sqc_kiosk_monitor_warning"
+              name="Cảnh báo"
+              parent="menu_t4_sqc_kiosk_monitor_root"
+              action="action_t4_sqc_kiosk_device_warning"
+              sequence="30"
+              groups="group_t4_sqc_kcs_manager"/>
+
+    <!-- Lịch sử -->
+    <menuitem id="menu_t4_sqc_kiosk_history_root"
+              name="Lịch sử"
+              parent="menu_t4_sqc_kios_root"
+              sequence="50"
+              groups="group_t4_sqc_kcs_manager"/>
+    <menuitem id="menu_t4_sqc_kiosk_history_devices"
+              name="Lịch sử thiết bị"
+              parent="menu_t4_sqc_kiosk_history_root"
+              action="action_t4_sqc_kiosk_device_log"
+              sequence="10"
+              groups="group_t4_sqc_kcs_manager"/>
+    <menuitem id="menu_t4_sqc_kiosk_history_sessions"
+              name="Lịch sử phiên đăng nhập"
+              parent="menu_t4_sqc_kiosk_history_root"
+              action="action_t4_sqc_kiosk_device_session"
+              sequence="20"
+              groups="group_t4_sqc_kcs_manager"/>
+</odoo>

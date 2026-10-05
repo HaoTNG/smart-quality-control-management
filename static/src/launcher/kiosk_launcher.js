@@ -7,12 +7,12 @@ import { useService } from '@web/core/utils/hooks';
 export class KioskLauncher extends Component {
     static template = 't4_sqc_kios.KioskLauncher';
 
-    setup() {
+    setup() {   
         this.action = useService('action');
     }
 
     get baseUrl() {
-        return `${window.location.origin}/sqc-kiosk`;
+        return `${window.location.origin}/sqc-kiosk/connect`;
     }
 
     async copyUrl(url, event) {

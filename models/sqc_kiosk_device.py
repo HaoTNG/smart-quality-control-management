@@ -1,10 +1,35 @@
 import hashlib
 import uuid
+from collections import Counter
+from datetime import timedelta
 
 from odoo import api, fields, models, _
 from odoo.exceptions import ValidationError, UserError
+from odoo.fields import Domain
 
-from odoo.addons.t4_sqc.models.qsc_document import normalize_sqc_location
+OPERATIONAL_STATUSES = [
+    ('in_stock', 'Tồn kho'),
+    ('in_use', 'Đang sử dụng'),
+    ('maintenance', 'Bảo trì'),
+    ('broken', 'Hỏng'),
+    ('retired', 'Ngừng hoạt động'),
+    ('disabled', 'Vô hiệu hóa'),
+]
+OPERATIONAL_RANK = {
+    'in_stock': 0, 'in_use': 1, 'maintenance': 2,
+    'broken': 3, 'retired': 4, 'disabled': 5,
+}
+CONNECTION_STATUSES = [
+    ('online', 'Online'),
+    ('warning', 'Cảnh báo'),
+    ('offline', 'Offline'),
+    ('unknown', 'Chưa xác định'),
+]
+# Ngưỡng (phút) tính từ hoạt động kiosk gần nhất sau khi nhân viên đăng nhập.
+ONLINE_MINUTES_PARAM = 't4_sqc_kios.connection_online_minutes'
+OFFLINE_MINUTES_PARAM = 't4_sqc_kios.connection_offline_minutes'
+DEFAULT_ONLINE_MINUTES = 6
+DEFAULT_OFFLINE_MINUTES = 15
 
 
 class SqcKioskDevice(models.Model):
@@ -16,6 +41,7 @@ class SqcKioskDevice(models.Model):
     device_uid = fields.Char(
         string='UUID',
         required=True,
+        readonly=True,
         copy=False,
         index=True,
         default=lambda self: str(uuid.uuid4()),
@@ -43,7 +69,8 @@ class SqcKioskDevice(models.Model):
     auth_code = fields.Char(
         string='Mã xác thực',
         copy=False,
-        help='Mã xác thực dùng khi setup kiosk với Backend.',
+        readonly=True,
+        help='Không còn sử dụng. Mã đăng ký chỉ được lưu dạng hash trong Enrollment Code.',
     )
     location = fields.Char(string='Vị trí')
     setup_state = fields.Selection(
@@ -52,33 +79,91 @@ class SqcKioskDevice(models.Model):
         default='pending',
         required=True,
     )
-    kiosk_url = fields.Char(
-        string='Kiosk URL',
-        compute='_compute_kiosk_url',
-        help='URL public để mở workspace KCS Kiosk trên tablet hoặc browser.',
-    )
     terminal_type = fields.Selection(
         [('kcs', 'KCS'), ('repair', 'Sửa chữa')], string='Loại terminal'
     )
-    pairing_state = fields.Selection(
-        [('unconfigured', 'Chờ cấu hình'), ('ready', 'Sẵn sàng'), ('disabled', 'Đã vô hiệu hóa')],
-        string='Trạng thái kết nối', required=True, default='unconfigured', copy=False,
+    category_id = fields.Many2one(
+        't4.sqc.kiosk.device.category',
+        string='Danh mục thiết bị',
+        ondelete='restrict',
+        index=True,
+        help='Nguồn category chính thức của thiết bị. terminal_type được giữ để tương thích ngược và tự đồng bộ theo field này.',
     )
-    pairing_code_hash = fields.Char(string='Hash mã kết nối', readonly=True, copy=False)
-    pairing_expires_at = fields.Datetime(string='Mã kết nối hết hạn lúc', readonly=True, copy=False)
+    status = fields.Selection(
+        [
+            ('in_stock', 'Tồn kho'),
+            ('in_use', 'Đang sử dụng'),
+            ('maintenance', 'Bảo trì'),
+            ('broken', 'Hỏng'),
+            ('retired', 'Ngừng hoạt động'),
+        ],
+        string='Tình trạng thiết bị',
+        default='in_stock',
+        required=True,
+        copy=False,
+        help='Vòng đời tồn kho của thiết bị, độc lập với pairing_state (trạng thái kết nối/cấu hình).',
+    )
+    pairing_state = fields.Selection(
+        [('unconfigured', 'Chờ cấu hình'), ('ready', 'Đã cấu hình'), ('disabled', 'Đã vô hiệu hóa')],
+        string='Trạng thái cấu hình', required=True, default='unconfigured', copy=False,
+    )
+    # Trạng thái thiết bị phản ánh vòng đời tài sản; cấu hình, phiên nhân viên
+    # và kết nối được theo dõi riêng, không làm thay đổi trạng thái tài sản.
+    operational_status = fields.Selection(
+        OPERATIONAL_STATUSES, string='Trạng thái thiết bị',
+        compute='_compute_operational_status', store=True, index=True,
+    )
+    # Thứ tự trạng thái trong danh sách thiết bị.
+    operational_rank = fields.Integer(compute='_compute_operational_status', store=True)
+    connection_status = fields.Selection(
+        CONNECTION_STATUSES, string='Trạng thái kết nối',
+        compute='_compute_connection_status', search='_search_connection_status',
+    )
+    pairing_state_before_disable = fields.Selection(
+        [('unconfigured', 'Chờ cấu hình'), ('ready', 'Đã cấu hình')],
+        string='Trạng thái trước khi vô hiệu hóa', readonly=True, copy=False,
+        help='Khôi phục trạng thái này khi kích hoạt lại terminal.',
+    )
     terminal_token_hash = fields.Char(string='Hash terminal token', readonly=True, copy=False)
     paired_at = fields.Datetime(string='Kết nối lúc', readonly=True, copy=False)
-    last_seen = fields.Datetime(string='Lần cuối hoạt động', readonly=True, copy=False)
+    last_seen = fields.Datetime(
+        string='Hoạt động cuối', readonly=True, copy=False,
+        help='Lần hoạt động cuối của kiosk trong phiên nhân viên đã đăng nhập.',
+    )
     browser_info = fields.Text(string='Thông tin browser', readonly=True, copy=False)
-    last_operator_id = fields.Many2one('res.users', string='Nhân viên đăng nhập cuối', readonly=True, copy=False)
+    last_employee_id = fields.Many2one('t4.sqc.employee', string='Nhân viên đăng nhập cuối', readonly=True, copy=False)
+    session_ids = fields.One2many(
+        't4.sqc.kiosk.device.session',
+        'device_id',
+        string='Lịch sử đăng nhập',
+        context={'active_test': False},
+        readonly=True,
+    )
+    current_session_id = fields.Many2one(
+        't4.sqc.kiosk.device.session',
+        string='Phiên hiện tại',
+        compute='_compute_current_session',
+    )
+    current_employee_id = fields.Many2one(
+        't4.sqc.employee',
+        string='Nhân viên đang sử dụng',
+        compute='_compute_current_session',
+    )
+    log_count = fields.Integer(string='Lịch sử', compute='_compute_log_count')
+    current_login_at = fields.Datetime(
+        string='Đăng nhập lúc',
+        compute='_compute_current_session',
+    )
 
-    # Context được lấy từ UUID -> Plan -> Product/Variant -> Document.
-    # factory/line/location vẫn nằm trên thiết bị để UUID có thể xác định vị trí vật lý.
+    # factory/line/location nằm trên thiết bị để xác định vị trí vật lý.
+    # Kế hoạch KCS không lưu trên thiết bị: tìm theo thời gian + factory_id/line_id
+    # lúc sử dụng (xem _find_plan).
     factory_id = fields.Many2one(
         'mrp.workcenter',
         string='Nhà xưởng',
         required=False,
         ondelete='restrict',
+        domain="[('t4_workcenter_type', '=', 'factory')]",
         help='Trạm làm việc đại diện cho Nhà xưởng, dùng để khớp với KCS Plan.',
     )
     line_id = fields.Many2one(
@@ -86,71 +171,329 @@ class SqcKioskDevice(models.Model):
         string='Chuyền may',
         required=False,
         ondelete='restrict',
+        domain="[('t4_workcenter_type', '=', 'line')]",
         help='Trạm làm việc đại diện cho Chuyền may, dùng để khớp với KCS Plan.',
-    )
-    location = fields.Char(string='Vị trí')
-    plan_id = fields.Many2one(
-        't4.sqc.plan',
-        string='Kế hoạch KCS',
-        ondelete='restrict',
-        index=True,
-        help=(
-            'Nếu chọn, UUID sẽ lấy chính Kế hoạch này. Nếu để trống, hệ thống '
-            'tự tìm Kế hoạch đang thực hiện theo Nhà xưởng/Chuyền và thời gian.'
-        ),
-    )
-    product_tmpl_id = fields.Many2one(
-        'product.template',
-        string='Loại sản phẩm',
-        required=False,
-        ondelete='restrict',
-        help='Fallback cũ; ưu tiên sản phẩm/variant lấy từ Kế hoạch KCS.',
-    )
-    product_id = fields.Many2one(
-        'product.product',
-        string='Biến thể sản phẩm',
-        ondelete='restrict',
-        domain="[('product_tmpl_id', '=', product_tmpl_id)]",
-        help='Fallback cũ; ưu tiên Variant lấy từ Kế hoạch KCS.',
     )
     active = fields.Boolean(string='Đang hoạt động', default=True)
 
-    @api.depends('device_uid')
-    def _compute_kiosk_url(self):
-        base_url = self.env['ir.config_parameter'].sudo().get_param('web.base.url')
+    def _compute_log_count(self):
+        groups = self.env['t4.sqc.kiosk.device.log'].sudo()._read_group(
+            [('device_id', 'in', self.ids)], ['device_id'], ['__count'],
+        )
+        counts = {device.id: count for device, count in groups}
         for record in self:
-            record.kiosk_url = (
-                f'{base_url}/kcs-kiosk/{record.device_uid}'
-                if base_url and record.device_uid
-                else False
+            record.log_count = counts.get(record.id, 0)
+
+    def _compute_current_session(self):
+        session_model = self.env['t4.sqc.kiosk.device.session'].sudo()
+        threshold = session_model._expiry_threshold()
+        for record in self:
+            session = session_model.search([
+                ('device_id', '=', record.id),
+                ('active', '=', True),
+            ], limit=1) if record.id else session_model
+            if session and session._is_expired(threshold):
+                session = session_model
+            record.current_session_id = session
+            record.current_employee_id = session.kcs_employee_id
+            record.current_login_at = session.login_at
+
+    # ------------------------------------------------------------
+    # TRẠNG THÁI THIẾT BỊ (vòng đời tài sản, không phụ thuộc phiên đăng nhập)
+    # ------------------------------------------------------------
+
+    @api.depends('status', 'pairing_state')
+    def _compute_operational_status(self):
+        for record in self:
+            record.operational_status = (
+                'disabled' if record.pairing_state == 'disabled' else record.status
             )
+            record.operational_rank = OPERATIONAL_RANK[record.operational_status]
+
+    # ------------------------------------------------------------
+    # TRẠNG THÁI KẾT NỐI (suy ra từ hoạt động trong phiên nhân viên)
+    # ------------------------------------------------------------
+
+    @api.model
+    def _connection_thresholds(self):
+        """(mốc Online, mốc Offline): hoạt động sau mốc Online là Online, trước
+        mốc Offline là Offline, ở giữa là Cảnh báo."""
+        icp = self.env['ir.config_parameter'].sudo()
+
+        def minutes(key, default):
+            try:
+                value = int(icp.get_param(key) or default)
+            except (TypeError, ValueError):
+                return default
+            return value if value > 0 else default
+
+        online = minutes(ONLINE_MINUTES_PARAM, DEFAULT_ONLINE_MINUTES)
+        offline = max(minutes(OFFLINE_MINUTES_PARAM, DEFAULT_OFFLINE_MINUTES), online)
+        now = fields.Datetime.now()
+        return now - timedelta(minutes=online), now - timedelta(minutes=offline)
+
+    @api.depends('last_seen')
+    def _compute_connection_status(self):
+        online_after, offline_before = self._connection_thresholds()
+        for record in self:
+            if not record.last_seen:
+                record.connection_status = 'unknown'
+            elif record.last_seen >= online_after:
+                record.connection_status = 'online'
+            elif record.last_seen >= offline_before:
+                record.connection_status = 'warning'
+            else:
+                record.connection_status = 'offline'
+
+    @api.model
+    def _connection_status_domain(self, value):
+        online_after, offline_before = self._connection_thresholds()
+        if value == 'unknown':
+            return [('last_seen', '=', False)]
+        if value == 'online':
+            return [('last_seen', '>=', online_after)]
+        if value == 'warning':
+            return [('last_seen', '<', online_after), ('last_seen', '>=', offline_before)]
+        if value == 'offline':
+            return [('last_seen', '<', offline_before)]
+        return [('id', '=', False)]
+
+    def _search_connection_status(self, operator, value):
+        if operator != 'in':
+            return NotImplemented
+        return Domain.OR(Domain(self._connection_status_domain(item)) for item in value)
+
+    # ------------------------------------------------------------
+    # DANH SÁCH GỘP NHÓM (Trạng thái thiết bị)
+    # ------------------------------------------------------------
+
+    def _open_groups(self, *, auto_unfold, **kwargs):
+        """List expand="1" của web chỉ mở nhóm cấp 1, nhóm con luôn đóng. Màn hình
+        Trạng thái thiết bị (context sqc_kiosk_unfold_subgroups) mở sẵn mọi cấp để
+        thấy ngay Xưởng › Chuyền › máy; nhóm người dùng tự đóng vẫn giữ đóng."""
+        if self.env.context.get('sqc_kiosk_unfold_subgroups'):
+            auto_unfold = True
+        return super()._open_groups(auto_unfold=auto_unfold, **kwargs)
 
     @staticmethod
     def hash_secret(value):
         return hashlib.sha256((value or '').encode('utf-8')).hexdigest()
 
+    # Danh mục mặc định cho từng loại màn hình khi chỉ biết terminal_type.
+    _TERMINAL_TYPE_TO_CATEGORY_CODE = {'kcs': 'KCS', 'repair': 'SC'}
+
+    def _sync_category_and_terminal_type(self, vals):
+        """Giữ category_id (nguồn chính thức) và terminal_type (tương thích ngược)
+        luôn khớp nhau, bất kể phía nào được ghi trước. Loại màn hình lấy từ
+        "Loại màn hình" của danh mục, nên danh mục thêm mới cũng dùng được."""
+        vals = dict(vals)
+        Category = self.env['t4.sqc.kiosk.device.category'].sudo().with_context(active_test=False)
+        if vals.get('category_id'):
+            category = Category.browse(vals['category_id'])
+            if category.terminal_type:
+                vals['terminal_type'] = category.terminal_type
+        elif vals.get('terminal_type'):
+            terminal_type = vals['terminal_type']
+            category = Category.search(
+                [('code', '=', self._TERMINAL_TYPE_TO_CATEGORY_CODE.get(terminal_type))], limit=1,
+            ) or Category.search([('terminal_type', '=', terminal_type)], limit=1)
+            if category:
+                vals['category_id'] = category.id
+        return vals
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        vals_list = [self._sync_category_and_terminal_type(vals) for vals in vals_list]
+        # Mọi thiết bị active đều chiếm một suất của danh mục: kiểm tra ngay tại
+        # backend, kể cả khi tạo tay trên Backend chứ không riêng enrollment.
+        self.env['t4.sqc.kiosk.device.category']._reserve_capacity(Counter(
+            vals['category_id'] for vals in vals_list
+            if vals.get('category_id') and vals.get('active', True)
+        ))
+        devices = super().create(vals_list)
+        self.env['t4.sqc.kiosk.device.log']._log(
+            devices, 'registered', note=self.env.context.get('sqc_kiosk_log_note'),
+        )
+        return devices
+
+    def write(self, vals):
+        setup_fields = {
+            'name',
+            'backend_url',
+            'rfid_gateway_url',
+            'location',
+            'factory_id',
+            'line_id',
+        }
+        if setup_fields.intersection(vals) and any(
+            record.pairing_state != 'unconfigured' for record in self
+        ):
+            raise UserError(
+                'Thiết bị đã cấu hình nên thông tin thiết bị đang bị khóa. '
+                'Hãy dùng "Đưa về chờ cấu hình" trước khi thay đổi.'
+            )
+        if vals.get('status') == 'retired':
+            vals = dict(vals, terminal_token_hash=False)
+        if vals.get('active'):
+            # Bỏ lưu trữ = lấy lại một suất của danh mục.
+            self.env['t4.sqc.kiosk.device.category']._reserve_capacity(Counter(
+                record.category_id.id for record in self
+                if not record.active and record.category_id
+            ))
+        if 'category_id' in vals or 'terminal_type' in vals:
+            if any(record.id for record in self):
+                raise ValidationError(
+                    'Danh mục thiết bị và Loại terminal được cố định khi đăng ký '
+                    'thiết bị, không thể thay đổi sau đó vì mỗi terminal đại diện '
+                    'cho một thiết bị vật lý khác nhau.'
+                )
+            vals = self._sync_category_and_terminal_type(vals)
+        tracked = self._LOG_TRACKED_FIELDS.intersection(vals)
+        before = {
+            record.id: {name: record[name] for name in tracked} for record in self
+        } if tracked else {}
+        res = super().write(vals)
+        if before:
+            self._log_changes(before)
+        if vals.get('status') and vals['status'] != 'in_use':
+            self._open_sessions().action_close('device_unavailable')
+        return res
+
+    _LOG_TRACKED_FIELDS = {
+        'status', 'pairing_state', 'active', 'factory_id', 'line_id',
+        'terminal_token_hash',
+    }
+    _STATUS_EVENTS = {
+        'in_use': 'in_use', 'in_stock': 'in_stock', 'maintenance': 'maintenance',
+        'broken': 'broken', 'retired': 'retired',
+    }
+
+    def _log_changes(self, before):
+        """Ghi Lịch sử thiết bị cho các thay đổi status / setup / lưu trữ / vị trí."""
+        Log = self.env['t4.sqc.kiosk.device.log']
+        employee = self.env.context.get('sqc_kiosk_log_employee')
+        for record in self:
+            old = before.get(record.id, {})
+            events = []
+            if 'pairing_state' in old and old['pairing_state'] != record.pairing_state:
+                if record.pairing_state == 'disabled':
+                    events.append(('disabled', False))
+                elif old['pairing_state'] == 'disabled':
+                    events.append(('enabled', False))
+                else:
+                    events.append((record.pairing_state, False))
+            if 'status' in old and old['status'] != record.status:
+                # "Đưa về chờ cấu hình" tự trả máy về kho: không ghi trùng.
+                if not (events and events[-1][0] == 'unconfigured' and record.status == 'in_stock'):
+                    labels = dict(self._fields['status'].selection)
+                    events.append((
+                        self._STATUS_EVENTS[record.status],
+                        '%s → %s' % (labels.get(old['status'], ''), labels.get(record.status, '')),
+                    ))
+            if old.get('terminal_token_hash') and not record.terminal_token_hash:
+                events.append((
+                    'credential_revoked',
+                    'Quyền truy cập terminal đã bị thu hồi khi thanh lý thiết bị.',
+                ))
+            if 'active' in old and old['active'] != record.active:
+                events.append(('unarchived' if record.active else 'archived', False))
+            moved = [
+                name for name in ('factory_id', 'line_id')
+                if name in old and old[name] != record[name]
+            ]
+            if moved:
+                def where(factory, line):
+                    return ' › '.join(filter(None, [factory.display_name, line.display_name])) or '—'
+                old_factory = old.get('factory_id', record.factory_id)
+                old_line = old.get('line_id', record.line_id)
+                events.append(('location', '%s → %s' % (
+                    where(old_factory, old_line), where(record.factory_id, record.line_id),
+                )))
+            for event, note in events:
+                Log._log(record, event, note=note, employee=employee)
+
+    def action_view_logs(self):
+        self.ensure_one()
+        return {
+            'name': 'Lịch sử thiết bị - %s' % self.name,
+            'type': 'ir.actions.act_window',
+            'res_model': 't4.sqc.kiosk.device.log',
+            'view_mode': 'list',
+            'domain': [('device_id', '=', self.id)],
+            'context': {'create': False},
+        }
+
+    # Máy phải được cấu hình và bàn giao trước khi được dùng để đăng nhập kiosk.
+    USABLE_STATUSES = ('in_use',)
+
+    def _check_configured(self):
+        """Máy chưa setup chỉ được xác nhận cấu hình khi vẫn ở Tồn kho."""
+        unconfigured = self.filtered(lambda record: record.pairing_state == 'unconfigured')
+        if unconfigured:
+            raise ValidationError(
+                'Thiết bị %s chưa setup. Hãy "Xác nhận đã cấu hình" trước.'
+                % ', '.join(unconfigured.mapped('name'))
+            )
+
+    def _set_status(self, status):
+        self._check_configured()
+        self.write({'status': status})
+        return True
+
+    def action_put_in_use(self):
+        not_ready = self.filtered(lambda record: record.pairing_state != 'ready')
+        if not_ready:
+            raise ValidationError(
+                'Thiết bị %s chưa setup xong. Hãy "Xác nhận đã cấu hình" trước.'
+                % ', '.join(not_ready.mapped('name'))
+            )
+        return self._set_status('in_use')
+
+    def action_set_maintenance(self):
+        return self._set_status('maintenance')
+
+    def action_set_broken(self):
+        return self._set_status('broken')
+
+    def action_retire(self):
+        # Có thể thanh lý cả thiết bị đã đăng ký nhưng chưa từng cấu hình.
+        self.write({'status': 'retired'})
+        return True
+
+    def action_return_to_stock(self):
+        # Giữ nguyên cấu hình, Xưởng/Chuyền và gateway: máy thành dự phòng.
+        return self._set_status('in_stock')
+
+    def _check_usable(self):
+        """Chặn đăng nhập kiosk nếu chưa cấu hình hoặc chưa được bàn giao."""
+        self.ensure_one()
+        if self.pairing_state == 'disabled':
+            raise UserError(_('Terminal "%s" đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên.') % self.name)
+        if self.pairing_state != 'ready':
+            raise UserError(_('Thiết bị "%s" chưa được setup xong. Vui lòng liên hệ quản trị viên.') % self.name)
+        if self.status == 'in_stock':
+            raise UserError(
+                _('Thiết bị "%s" đang ở Tồn kho. Vui lòng yêu cầu quản lý bàn giao trước khi đăng nhập.')
+                % self.name
+            )
+        if self.status not in self.USABLE_STATUSES:
+            raise UserError(
+                _('Thiết bị "%(device)s" đang ở trạng thái "%(status)s", không thể sử dụng.') % {
+                    'device': self.name,
+                    'status': dict(self._fields['status'].selection)[self.status],
+                }
+            )
+
     def _find_plan(self):
-        """Resolve exactly one active KCS plan for this kiosk UUID."""
+        """Kế hoạch KCS đang thực hiện của thiết bị này.
+
+        Lấy theo thời gian: kế hoạch đang thực hiện có khoảng
+        date_start..date_end chứa thời điểm hiện tại, trên đúng Nhà xưởng/Chuyền
+        của thiết bị. Phải ra đúng một kế hoạch, nhiều hơn là lỗi cấu hình.
+        """
         self.ensure_one()
         Plan = self.env['t4.sqc.plan'].sudo()
         now = fields.Datetime.now()
-
-        if self.plan_id:
-            plan = self.plan_id.sudo()
-            if plan.state != 'in_progress':
-                raise UserError(
-                    _('Kế hoạch KCS "%s" của thiết bị chưa ở trạng thái Đang thực hiện.')
-                    % plan.display_name
-                )
-            if plan.date_start and plan.date_start > now:
-                raise UserError(_('Kế hoạch KCS chưa đến thời gian bắt đầu.'))
-            if plan.date_end and plan.date_end < now:
-                raise UserError(_('Kế hoạch KCS đã hết thời gian.'))
-            if self.line_id and plan.line_id and plan.line_id != self.line_id:
-                raise UserError(_('Kế hoạch KCS không thuộc Chuyền của thiết bị.'))
-            if self.factory_id and plan.factory_id and plan.factory_id != self.factory_id:
-                raise UserError(_('Kế hoạch KCS không thuộc Nhà xưởng của thiết bị.'))
-            return plan
 
         domain = [
             ('state', '=', 'in_progress'),
@@ -163,30 +506,29 @@ class SqcKioskDevice(models.Model):
             domain.append(('line_id', '=', self.line_id.id))
         if self.factory_id:
             domain.append(('factory_id', '=', self.factory_id.id))
-        if self.product_tmpl_id:
-            domain.append(('product_tmpl_id', '=', self.product_tmpl_id.id))
-        if self.product_id:
-            domain += ['|', ('product_id', '=', self.product_id.id), ('product_id', '=', False)]
 
-        plans = Plan.search(domain, order='date_start desc, id desc', limit=2)
+        plans = Plan.search(domain, order='date_start desc, id desc')
         if not plans:
             raise UserError(
-                _('Không tìm thấy Kế hoạch KCS đang thực hiện cho UUID %s.')
-                % self.device_uid
+                _('Không tìm thấy Kế hoạch KCS đang thực hiện cho thiết bị "%s".')
+                % self.name
             )
         if len(plans) > 1:
             raise UserError(
-                _('UUID %s đang khớp với nhiều Kế hoạch KCS. Hãy gắn trực tiếp một Kế hoạch KCS cho thiết bị.')
-                % self.device_uid
+                _('Thiết bị "%(device)s" đang khớp với nhiều Kế hoạch KCS cùng thời gian: '
+                  '%(plans)s. Hãy chỉnh thời gian các kế hoạch trên Chuyền để không '
+                  'chồng lên nhau.')
+                % {
+                    'device': self.name,
+                    'plans': ', '.join(plans.mapped('display_name')),
+                }
             )
-        return plans[0]
+        return plans
 
     def _resolve_product(self, plan):
         """Resolve the concrete product variant used by the Kiosk inspection."""
         self.ensure_one()
         product = plan.product_id
-        if not product and self.product_id and self.product_id.product_tmpl_id == plan.product_tmpl_id:
-            product = self.product_id
         if not product:
             variants = plan.product_tmpl_id.product_variant_ids
             if len(variants) == 1:
@@ -221,30 +563,26 @@ class SqcKioskDevice(models.Model):
         product = self._resolve_product(plan)
         document = self._resolve_document(plan)
 
-        front_record, front_field = self._get_document_image_source(document, 'front')
-        back_record, back_field = self._get_document_image_source(document, 'back')
-
-        def image_url(record, field_name):
+        # Ảnh canvas được phục vụ qua route riêng của kiosk: user "public" của
+        # kiosk không có quyền đọc t4.sqc.document nên /web/image/... chỉ trả
+        # về ảnh placeholder.
+        def image_url(side):
+            record, _field = self._get_document_image_source(document, side)
             if not record:
                 return False
-            # "v" là cache-buster cho trình duyệt (Cache-Control 24h). Nếu chỉ
-            # dùng write_date (độ chính xác tới GIÂY) thì 2 tài liệu KCS khác
-            # nhau có thể trùng version (rất dễ xảy ra với dữ liệu demo/seed
-            # nạp hàng loạt cùng lúc) -> URL bị trùng -> trình duyệt trả nhầm
-            # ảnh cache của tài liệu/sản phẩm khác mà không gọi lại server.
-            # Ghép thêm record.id (luôn duy nhất) để loại bỏ khả năng đụng độ.
+            # Cache-buster: ghép model + id vì write_date chỉ chính xác tới giây,
+            # hai tài liệu nạp cùng lúc sẽ trùng version và trình duyệt trả nhầm
+            # ảnh cache.
             write_date = (
                 record.write_date.strftime('%Y%m%d%H%M%S')
                 if record.write_date else '0'
             )
-            version = '%s-%s-%s' % (record._name, record.id, write_date)
-            side = 'back' if field_name == 'product_image_back' else 'front'
-            return '/api/kcs-kiosk/document-image/%s?side=%s&v=%s' % (
-                self.device_uid, side, version
+            return '/api/kcs-kiosk/document-image/%s?side=%s&v=%s-%s-%s' % (
+                self.device_uid, side, record._name, record.id, write_date,
             )
 
-        front_url = image_url(front_record, front_field)
-        back_url = image_url(back_record, back_field)
+        front_url = image_url('front')
+        back_url = image_url('back')
 
         return {
             'kcs_min_seconds': self.env['t4.sqc.config'].get_int('kcs_min_seconds'),
@@ -259,7 +597,9 @@ class SqcKioskDevice(models.Model):
                     plan.line_id.display_name if plan.line_id else ''
                 ),
                 'location': self.location or '',
-                'setup_state': self.setup_state,
+                # Terminal đăng ký bằng mã luôn đã kết nối backend; mức sẵn
+                # sàng nằm ở pairing_state.
+                'setup_state': 'connected',
                 'pairing_state': self.pairing_state,
             },
             'plan': {
@@ -299,7 +639,13 @@ class SqcKioskDevice(models.Model):
         }
 
     def _get_document_image_source(self, document, side='front'):
-        """Lấy ảnh mặt trước/mặt sau của tài liệu."""
+        """
+        Nguồn ảnh sản phẩm làm canvas đánh dấu lỗi: (record, tên field).
+
+        Mặt trước: Hình ảnh sản phẩm của tài liệu -> của tài liệu Product
+        (khi tài liệu Variant chưa có ảnh) -> ảnh đính kèm của tài liệu.
+        Mặt sau: chỉ lấy product_image_back, không có thì trả về rỗng.
+        """
         self.ensure_one()
         documents = document
         if document.product_id:
@@ -308,13 +654,11 @@ class SqcKioskDevice(models.Model):
                 ('product_tmpl_id', '=', document.product_tmpl_id.id),
                 ('product_id', '=', False),
             ], order='id desc', limit=1)
-
         if side == 'back':
             for candidate in documents:
                 if candidate.product_image_back:
                     return candidate, 'product_image_back'
             return self.env['t4.sqc.document'], False
-
         for candidate in documents:
             if candidate.product_image:
                 return candidate, 'product_image'
@@ -338,48 +682,54 @@ class SqcKioskDevice(models.Model):
                 missing.append(label)
         if missing:
             raise ValidationError('Vui lòng nhập: %s.' % ', '.join(missing))
-        self._find_plan()
+        # Cấu hình kỹ thuật không thay đổi tình trạng tài sản. Thiết bị ở kho
+        # vẫn ở kho cho tới khi quản lý chủ động đưa vào sử dụng.
         self.write({
             'pairing_state': 'ready',
             'setup_state': 'connected',
         })
 
     def action_mark_unconfigured(self):
-        self.write({'pairing_state': 'unconfigured'})
+        # Cần setup lại thì máy rời chuyền: về Tồn kho, đóng phiên đang mở.
+        self.write({'pairing_state': 'unconfigured', 'status': 'in_stock'})
+        self._open_sessions().action_close('device_unavailable')
+        return True
+
+    def _open_sessions(self):
+        return self.env['t4.sqc.kiosk.device.session'].sudo().search([
+            ('device_id', 'in', self.ids),
+            ('active', '=', True),
+        ])
+
+    def action_force_logout(self):
+        self._open_sessions().action_force_logout()
         return True
 
     def action_disable_terminal(self):
-        self.write({'pairing_state': 'disabled', 'terminal_token_hash': False})
+        """Khóa tạm terminal: GIỮ cookie (terminal_token_hash) để kích hoạt lại
+        là máy chạy tiếp, không phải đăng ký lại bằng mã mới."""
+        self._check_configured()
+        for record in self.filtered(lambda r: r.pairing_state != 'disabled'):
+            record.write({
+                'pairing_state_before_disable': record.pairing_state,
+                'pairing_state': 'disabled',
+            })
+        self._open_sessions().action_close('device_disabled')
         return True
 
     def action_enable_terminal(self):
-        self.filtered(lambda record: record.active).write({'pairing_state': 'unconfigured'})
+        for record in self.filtered(lambda r: r.active and r.pairing_state == 'disabled'):
+            state = record.pairing_state_before_disable or 'unconfigured'
+            # Setup bị xóa bớt trong lúc khóa thì phải cấu hình lại.
+            if state == 'ready' and not (record.terminal_type and record.factory_id and record.line_id):
+                state = 'unconfigured'
+            record.write({
+                'pairing_state': state,
+                'pairing_state_before_disable': False,
+            })
         return True
 
-    _sql_constraints = [
-        (
-            'device_uid_uniq',
-            'unique(device_uid)',
-            'UUID kiosk phải là duy nhất.',
-        ),
-    ]
-
-    @api.constrains('product_tmpl_id', 'product_id')
-    def _check_product_matches_template(self):
-        for record in self:
-            if (
-                record.product_id
-                and record.product_id.product_tmpl_id != record.product_tmpl_id
-            ):
-                raise ValidationError(
-                    'Biến thể sản phẩm phải thuộc loại sản phẩm đã chọn.'
-                )
-
-    @api.onchange('product_tmpl_id')
-    def _onchange_product_tmpl_id(self):
-        for record in self:
-            if (
-                record.product_id
-                and record.product_id.product_tmpl_id != record.product_tmpl_id
-            ):
-                record.product_id = False
+    _device_uid_uniq = models.Constraint(
+        'unique(device_uid)',
+        'UUID kiosk phải là duy nhất.',
+    )

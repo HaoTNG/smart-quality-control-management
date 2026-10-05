@@ -1,29 +1,25 @@
-from odoo import api, fields, models
+from odoo import fields, models
 
 
 class SqcKioskTerminalEnrollmentWizard(models.TransientModel):
     _name = 't4.sqc.kiosk.terminal.enrollment.wizard'
     _description = 'Tạo mã đăng ký SQC Terminal'
 
+    category_id = fields.Many2one('t4.sqc.kiosk.device.category', string='Danh mục', required=True)
     enrollment_code = fields.Char(string='Mã đăng ký', readonly=True)
     expires_at = fields.Datetime(string='Hết hạn lúc', readonly=True)
 
-    @api.model
-    def default_get(self, fields_list):
-        res = super().default_get(fields_list)
-        # Sinh sẵn một mã ngay khi wizard được mở, tránh trường hợp
-        # người dùng thấy form trống và tưởng chức năng bị lỗi.
-        code_record, code = self.env['t4.sqc.kiosk.enrollment.code'].create_code(minutes=10)
-        res['enrollment_code'] = code
-        res['expires_at'] = code_record.expires_at
-        return res
-
     def action_generate(self):
         self.ensure_one()
-        code_record, code = self.env['t4.sqc.kiosk.enrollment.code'].create_code(minutes=10)
+        batch = self.env['t4.sqc.kiosk.enrollment.batch'].create({
+            'category_id': self.category_id.id,
+            'quantity': 1,
+            'expires_at': fields.Datetime.add(fields.Datetime.now(), minutes=10),
+        })
+        codes = batch.action_generate_codes()
         self.write({
-            'enrollment_code': code,
-            'expires_at': code_record.expires_at,
+            'enrollment_code': codes[0],
+            'expires_at': batch.expires_at,
         })
         self.invalidate_recordset()
         return {

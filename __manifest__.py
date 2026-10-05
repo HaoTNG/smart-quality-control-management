@@ -1,6 +1,6 @@
 {
     'name': 'SQC Kiosk',
-    'version': '19.0.1.5.5',
+    'version': '19.0.1.6.0',
     'category': 'Quality',
     'summary': 'Hardcoded KCS kiosk interface for SQC inspection workflow',
     'description': """
@@ -17,14 +17,23 @@ Odoo HTTP/QWeb, JavaScript and SCSS while KCS data remains dynamic.
         't4_sqc',
         'hr',
         'stock',
+        'mrp',
     ],
     'data': [
         'security/sqc_kiosk_security.xml',
         'security/ir.model.access.csv',
+        'data/sqc_kiosk_device_category_data.xml',
+        'data/sqc_kiosk_sequence_data.xml',
+        'data/sqc_kiosk_session_data.xml',
         'views/sqc_kiosk_device_views.xml',
+        'views/sqc_kiosk_device_category_views.xml',
+        'views/sqc_kiosk_enrollment_views.xml',
         'views/sqc_kiosk_launcher_views.xml',
         'views/sqc_kiosk_templates.xml',
+        'views/sqc_kiosk_device_log_views.xml',
         'wizard/terminal_enrollment_wizard_views.xml',
+        'wizard/sqc_kiosk_device_retire_wizard_views.xml',
+        'views/sqc_kiosk_menus.xml',
     ],
     'assets': {
         'web.assets_frontend': [

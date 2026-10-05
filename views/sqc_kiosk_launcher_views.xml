@@ -7,7 +7,7 @@
 
     <menuitem id="menu_sqc_kiosk_launcher"
               name="Kiosk Launcher"
-              parent="t4_sqc.menu_t4_sqc_kcs"
+              parent="t4_sqc.menu_t4_sqc_kiosk"
               action="action_sqc_kiosk_launcher"
               sequence="5"
               groups="t4_sqc_kios.group_t4_sqc_kcs_manager"/>

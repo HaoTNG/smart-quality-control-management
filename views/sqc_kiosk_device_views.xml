@@ -4,17 +4,147 @@
         <field name="name">t4.sqc.kiosk.device.list</field>
         <field name="model">t4.sqc.kiosk.device</field>
         <field name="arch" type="xml">
-            <list string="KCS Kiosk Devices">
-                <field name="name"/>
-                <field name="device_uid" readonly="1"/>
-                <field name="factory_id" options="{'no_create': True}"/>
-                <field name="line_id" options="{'no_create': True}"/>
-                <field name="location"/>
-                <field name="plan_id"/>
-                <field name="setup_state"/>
-                <field name="pairing_state"/>
-                <field name="active"/>
+            <list string="Thiết bị Kiosk"
+                  default_order="pairing_state desc, category_id, factory_id, line_id, operational_rank, name"
+                  decoration-warning="operational_status == 'in_stock'"
+                  decoration-bf="operational_status == 'in_stock'"
+                  decoration-muted="operational_status in ('retired', 'disabled')">
+                <field name="category_id" string="Danh mục"/>
+                <field name="factory_id" string="Xưởng" options="{'no_create': True}"/>
+                <field name="line_id" string="Chuyền" options="{'no_create': True}"/>
+                <field name="name" string="Thiết bị"/>
+                <field name="device_uid" string="UUID" readonly="1" optional="hide"/>
+                <field name="operational_status" string="Trạng thái thiết bị" widget="badge"
+                       decoration-muted="operational_status in ('in_stock', 'retired', 'disabled')"
+                       decoration-success="operational_status == 'in_use'"
+                       decoration-warning="operational_status == 'maintenance'"
+                       decoration-danger="operational_status == 'broken'"/>
+                <field name="connection_status" string="Kết nối" widget="badge"
+                       decoration-success="connection_status == 'online'"
+                       decoration-warning="connection_status == 'warning'"
+                       decoration-danger="connection_status == 'offline'"
+                       decoration-muted="connection_status == 'unknown'"/>
+                <field name="last_seen" optional="show"/>
+                <field name="current_employee_id" optional="show"/>
+                <field name="location" optional="hide"/>
+                <field name="status" optional="hide"/>
+                <field name="pairing_state" string="Cấu hình" optional="show"/>
+                <field name="paired_at" optional="hide"/>
+                <field name="active" optional="hide"/>
             </list>
+        </field>
+    </record>
+
+    <record id="view_t4_sqc_kiosk_device_kanban" model="ir.ui.view">
+        <field name="name">t4.sqc.kiosk.device.kanban</field>
+        <field name="model">t4.sqc.kiosk.device</field>
+        <field name="arch" type="xml">
+            <!-- Bảng theo Chuyền: không kéo thả (tránh đổi Chuyền nhầm), cột không có Chuyền = máy chờ setup -->
+            <kanban default_group_by="line_id" records_draggable="0" group_create="0" group_delete="0"
+                    group_edit="0" quick_create="0"
+                    default_order="pairing_state desc, operational_rank, name">
+                <field name="pairing_state"/>
+                <templates>
+                    <t t-name="card">
+                        <div class="d-flex justify-content-between align-items-start">
+                            <field name="name" class="fw-bold text-truncate"/>
+                            <field name="connection_status" widget="badge"
+                                   decoration-success="connection_status == 'online'"
+                                   decoration-warning="connection_status == 'warning'"
+                                   decoration-danger="connection_status == 'offline'"
+                                   decoration-muted="connection_status == 'unknown'"/>
+                        </div>
+                        <div class="text-muted small">
+                            <field name="category_id"/>
+                            <span invisible="not factory_id"> · </span>
+                            <field name="factory_id"/>
+                        </div>
+                        <footer class="pt-1">
+                            <field name="operational_status" string="Trạng thái thiết bị" widget="badge"
+                                   decoration-muted="operational_status in ('in_stock', 'retired', 'disabled')"
+                                   decoration-success="operational_status == 'in_use'"
+                                   decoration-warning="operational_status == 'maintenance'"
+                                   decoration-danger="operational_status == 'broken'"/>
+                            <field name="current_employee_id" class="ms-auto small text-truncate"/>
+                        </footer>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+
+    <record id="view_t4_sqc_kiosk_device_search" model="ir.ui.view">
+        <field name="name">t4.sqc.kiosk.device.search</field>
+        <field name="model">t4.sqc.kiosk.device</field>
+        <field name="arch" type="xml">
+            <search string="Thiết bị Kiosk">
+                <field name="name" filter_domain="['|', '|', ('name', 'ilike', self), ('location', 'ilike', self), ('device_uid', 'ilike', self)]"/>
+                <field name="category_id"/>
+                <field name="factory_id"/>
+                <field name="line_id"/>
+                <!-- Trạng thái thiết bị: các filter cùng nhóm được OR với nhau,
+                     khác nhóm (kết nối, danh mục...) được AND. -->
+                <filter name="op_in_stock" string="Tồn kho" domain="[('operational_status', '=', 'in_stock')]"/>
+                <filter name="op_in_use" string="Đang sử dụng" domain="[('operational_status', '=', 'in_use')]"/>
+                <filter name="op_maintenance" string="Bảo trì" domain="[('operational_status', '=', 'maintenance')]"/>
+                <filter name="op_broken" string="Hỏng" domain="[('operational_status', '=', 'broken')]"/>
+                <filter name="op_retired" string="Ngừng hoạt động" domain="[('operational_status', '=', 'retired')]"/>
+                <filter name="op_disabled" string="Vô hiệu hóa" domain="[('operational_status', '=', 'disabled')]"/>
+                <separator/>
+                <filter name="conn_online" string="Online" domain="[('connection_status', '=', 'online')]"/>
+                <filter name="conn_warning" string="Cảnh báo" domain="[('connection_status', '=', 'warning')]"/>
+                <filter name="conn_offline" string="Offline" domain="[('connection_status', '=', 'offline')]"/>
+                <filter name="conn_unknown" string="Chưa xác định" domain="[('connection_status', '=', 'unknown')]"/>
+                <separator/>
+                <filter name="archived" string="Đã lưu trữ" domain="[('active', '=', False)]"/>
+                <group>
+                    <filter name="group_category" string="Danh mục" context="{'group_by': 'category_id'}"/>
+                    <filter name="group_factory" string="Nhà xưởng" context="{'group_by': 'factory_id'}"/>
+                    <filter name="group_line" string="Chuyền" context="{'group_by': 'line_id'}"/>
+                    <filter name="group_operational" string="Trạng thái" context="{'group_by': 'operational_status'}"/>
+                    <filter name="group_status" string="Tình trạng thiết bị" context="{'group_by': 'status'}"/>
+                    <filter name="group_pairing_state" string="Trạng thái cấu hình" context="{'group_by': 'pairing_state'}"/>
+                </group>
+                <searchpanel view_types="list,kanban">
+                    <field name="category_id" string="Danh mục" icon="fa-tablet" enable_counters="1"/>
+                    <field name="factory_id" string="Xưởng" icon="fa-industry" enable_counters="1"/>
+                    <field name="line_id" string="Chuyền" icon="fa-bars" select="multi" enable_counters="1"/>
+                </searchpanel>
+            </search>
+        </field>
+    </record>
+
+    <!-- Trạng thái thiết bị: thanh trái có tình trạng tài sản và cấu hình terminal;
+         Trạng thái kết nối thuộc Giám sát. -->
+    <record id="view_t4_sqc_kiosk_device_search_status" model="ir.ui.view">
+        <field name="name">t4.sqc.kiosk.device.search.status</field>
+        <field name="model">t4.sqc.kiosk.device</field>
+        <field name="inherit_id" ref="view_t4_sqc_kiosk_device_search"/>
+        <field name="mode">primary</field>
+        <field name="priority">20</field>
+        <field name="arch" type="xml">
+            <xpath expr="//searchpanel" position="replace">
+                <searchpanel view_types="list,kanban">
+                    <field name="operational_status" string="Trạng thái" icon="fa-heartbeat"
+                           select="one" expand="1" enable_counters="1"/>
+                    <field name="pairing_state" string="Cấu hình" icon="fa-cog"
+                           select="one" enable_counters="1"/>
+                </searchpanel>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Danh sách Trạng thái thiết bị: gộp Xưởng › Chuyền (action), mở sẵn các nhóm. -->
+    <record id="view_t4_sqc_kiosk_device_status_list" model="ir.ui.view">
+        <field name="name">t4.sqc.kiosk.device.status.list</field>
+        <field name="model">t4.sqc.kiosk.device</field>
+        <field name="inherit_id" ref="view_t4_sqc_kiosk_device_list"/>
+        <field name="mode">primary</field>
+        <field name="priority">20</field>
+        <field name="arch" type="xml">
+            <xpath expr="/list" position="attributes">
+                <attribute name="expand">1</attribute>
+            </xpath>
         </field>
     </record>
 
@@ -22,118 +152,155 @@
         <field name="name">t4.sqc.kiosk.device.form</field>
         <field name="model">t4.sqc.kiosk.device</field>
         <field name="arch" type="xml">
-            <form string="KCS Kiosk Device">
+            <form string="Thiết bị Kiosk">
                 <header>
-                    <button name="action_mark_ready" type="object" string="Chuyển sang sẵn sàng" class="btn-primary" invisible="pairing_state != 'unconfigured'"/>
+                    <button name="action_mark_ready" type="object" string="Xác nhận đã cấu hình" class="btn-primary" invisible="pairing_state != 'unconfigured'"/>
                     <button name="action_mark_unconfigured" type="object" string="Đưa về chờ cấu hình" invisible="pairing_state != 'ready'"/>
-                    <button name="action_disable_terminal" type="object" string="Vô hiệu hóa terminal" class="btn-danger" invisible="pairing_state == 'disabled'" confirm="Bạn có chắc chắn muốn vô hiệu hóa terminal này?"/>
+                    <button name="action_disable_terminal" type="object" string="Vô hiệu hóa terminal" class="btn-danger" invisible="pairing_state != 'ready'" confirm="Bạn có chắc chắn muốn vô hiệu hóa terminal này?"/>
                     <button name="action_enable_terminal" type="object" string="Kích hoạt terminal" invisible="pairing_state != 'disabled'"/>
+                    <button name="action_force_logout" type="object" string="Buộc đăng xuất" invisible="not current_session_id" confirm="Đăng xuất người đang sử dụng thiết bị này?"/>
+                    <button name="action_put_in_use" type="object" string="Bàn giao / Đưa vào sử dụng" class="btn-primary" invisible="pairing_state != 'ready' or status == 'in_use'"/>
+                    <button name="action_set_maintenance" type="object" string="Chuyển sang Bảo trì" invisible="pairing_state == 'unconfigured' or status == 'maintenance'"/>
+                    <button name="action_set_broken" type="object" string="Đánh dấu Hỏng" invisible="pairing_state == 'unconfigured' or status == 'broken'"/>
+                    <button name="action_return_to_stock" type="object" string="Trả về Tồn kho" invisible="pairing_state == 'unconfigured' or status == 'in_stock'" confirm="Đưa máy về kho? Setup (Xưởng/Chuyền, gateway) được giữ nguyên để lấy ra dùng lại ngay."/>
                 </header>
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_logs" type="object" class="oe_stat_button" icon="fa-history">
+                            <field name="log_count" widget="statinfo" string="Lịch sử"/>
+                        </button>
+                    </div>
                     <widget name="web_ribbon" text="Archived" bg_color="text-bg-danger" invisible="active"/>
                     <div class="oe_title">
-                        <label for="name"/>
-                        <h1><field name="name" placeholder="Tablet KCS Line 01"/></h1>
+                        <label for="name" string="Tên thiết bị"/>
+                        <h1><field name="name" placeholder="Tablet KCS Line 01"
+                                   readonly="pairing_state != 'unconfigured'"/></h1>
                     </div>
                     <group>
+                        <group string="Trạng thái">
+                            <field name="operational_status" string="Trạng thái thiết bị" widget="badge"
+                                   decoration-muted="operational_status in ('in_stock', 'retired', 'disabled')"
+                                   decoration-success="operational_status == 'in_use'"
+                                   decoration-warning="operational_status == 'maintenance'"
+                                   decoration-danger="operational_status == 'broken'"/>
+                            <field name="connection_status" widget="badge"
+                                   decoration-success="connection_status == 'online'"
+                                   decoration-warning="connection_status == 'warning'"
+                                   decoration-danger="connection_status == 'offline'"
+                                   decoration-muted="connection_status == 'unknown'"/>
+                            <field name="last_seen"/>
+                            <field name="current_employee_id" invisible="not current_employee_id"/>
+                            <field name="current_login_at" invisible="not current_employee_id"/>
+                        </group>
                         <group string="Thiết bị">
-                            <field name="device_uid" readonly="1"/>
-                            <field name="terminal_type"/>
-                            <field name="pairing_state"/>
-                            <field name="kiosk_url" widget="CopyClipboardURL" readonly="1"/>
-                            <field name="active"/>
-                            <field name="backend_url"/>
-                            <field name="rfid_gateway_url"/>
-                            <field name="auth_code" password="True"/>
-                            <field name="location"/>
-                            <field name="setup_state"/>
-                        </group>
-                        <group string="KCS Context từ UUID">
-                            <field name="factory_id" options="{'no_create': True}"/>
-                            <field name="line_id" options="{'no_create': True}"/>
-                            <field name="plan_id" options="{'no_create': True}"/>
-                            <field name="product_tmpl_id"/>
-                            <field name="product_id" options="{'no_create': True}"/>
+                            <field name="device_uid" string="Mã thiết bị (UUID)" readonly="1"/>
+                            <field name="category_id" options="{'no_create': True}"
+                                   readonly="id or pairing_state != 'unconfigured'"/>
+                            <field name="terminal_type"
+                                   readonly="id or pairing_state != 'unconfigured'"/>
+                            <field name="factory_id" options="{'no_create': True}"
+                                   readonly="pairing_state != 'unconfigured'"/>
+                            <field name="line_id" options="{'no_create': True}"
+                                   readonly="pairing_state != 'unconfigured'"/>
+                            <field name="location"
+                                   readonly="pairing_state != 'unconfigured'"/>
                         </group>
                     </group>
-                    <group string="Trạng thái kết nối">
-                        <field name="paired_at"/>
-                        <field name="last_operator_id"/>
-                        <field name="last_seen"/>
-                        <field name="browser_info"/>
-                    </group>
-                    <div class="alert alert-info" role="alert">
-                        UUID là điểm bắt đầu của luồng KCS: UUID → Nhà xưởng/Chuyền/Vị trí → Kế hoạch KCS → Thời gian/Sản phẩm/Variant → Tài liệu KCS → Công đoạn/Category/Lỗi.
-                        Màn hình KCS sau khi đăng nhập không hiển thị trang thông tin trung gian.
-                    </div>
-                </sheet>
-            </form>
-        </field>
-    </record>
-
-    <record id="action_t4_sqc_kiosk_device" model="ir.actions.act_window">
-        <field name="name">KCS Kiosk Devices</field>
-        <field name="res_model">t4.sqc.kiosk.device</field>
-        <field name="view_mode">list,form</field>
-    </record>
-
-    <record id="view_t4_sqc_kiosk_employee_list" model="ir.ui.view">
-        <field name="name">t4.sqc.kiosk.employee.list</field>
-        <field name="model">t4.sqc.kiosk.employee</field>
-        <field name="arch" type="xml">
-            <list string="Nhân viên Kiosk KCS">
-                <field name="employee_id"/>
-                <field name="code"/>
-                <field name="active" widget="boolean_toggle"/>
-            </list>
-        </field>
-    </record>
-
-    <record id="view_t4_sqc_kiosk_employee_form" model="ir.ui.view">
-        <field name="name">t4.sqc.kiosk.employee.form</field>
-        <field name="model">t4.sqc.kiosk.employee</field>
-        <field name="arch" type="xml">
-            <form string="Nhân viên Kiosk KCS">
-                <sheet>
-                    <div class="oe_title">
-                        <label for="employee_id"/>
-                        <h1><field name="employee_id"/></h1>
-                    </div>
                     <group>
-                        <field name="code"/>
-                        <field name="password" password="True"/>
-                        <field name="active"/>
+                        <group string="Chi tiết kỹ thuật">
+                            <field name="status" readonly="1"/>
+                            <field name="pairing_state" string="Trạng thái cấu hình" readonly="1"/>
+                            <field name="pairing_state_before_disable" invisible="pairing_state != 'disabled'"/>
+                            <field name="active"/>
+                        </group>
+                        <group string="Kết nối">
+                            <field name="backend_url"
+                                   readonly="pairing_state != 'unconfigured'"/>
+                            <field name="rfid_gateway_url" placeholder="http://127.0.0.1:8090"
+                                   readonly="pairing_state != 'unconfigured'"/>
+                            <field name="paired_at"/>
+                        </group>
                     </group>
-                    <div class="alert alert-warning" role="alert">
-                        Đây là tài khoản đăng nhập riêng cho Kiosk KCS. Nhân viên phải được liên kết với Người dùng Odoo để ghi nhận người kiểm tra.
-                    </div>
+                    <field name="current_session_id" invisible="1"/>
                 </sheet>
             </form>
         </field>
     </record>
 
-    <record id="action_t4_sqc_kiosk_employee" model="ir.actions.act_window">
-        <field name="name">Nhân viên Kiosk KCS</field>
-        <field name="res_model">t4.sqc.kiosk.employee</field>
-        <field name="view_mode">list,form</field>
+    <!-- Launcher (static/src/launcher) cũng mở action này. -->
+    <record id="action_t4_sqc_kiosk_device" model="ir.actions.act_window">
+        <field name="name">Tất cả thiết bị</field>
+        <field name="res_model">t4.sqc.kiosk.device</field>
+        <field name="view_mode">list,kanban,form</field>
+        <field name="search_view_id" ref="view_t4_sqc_kiosk_device_search"/>
+        <!-- Ghi rõ rỗng: bản 1.16.0 từng gộp nhóm mặc định, xóa thẻ thì DB vẫn giữ giá trị cũ -->
+        <field name="context">{}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Chưa có thiết bị nào</p>
+            <p>Tạo mã đăng ký rồi nhập tại /sqc-kiosk/connect trên máy kiosk để đăng ký thiết bị.</p>
+        </field>
     </record>
 
-    <menuitem id="menu_t4_sqc_kios_root"
-              name="SQC Kiosk"
-              sequence="55"
-              groups="group_t4_sqc_kcs_manager"/>
+    <!-- Trạng thái thiết bị: chọn trạng thái ở thanh trái, bên phải là máy theo Xưởng › Chuyền.
+         Số ở search_default là thứ tự gộp nhóm; sqc_kiosk_unfold_subgroups mở sẵn cả nhóm Chuyền. -->
+    <record id="action_t4_sqc_kiosk_device_status" model="ir.actions.act_window">
+        <field name="name">Trạng thái thiết bị</field>
+        <field name="res_model">t4.sqc.kiosk.device</field>
+        <field name="view_mode">list,kanban,form</field>
+        <field name="view_id" ref="view_t4_sqc_kiosk_device_status_list"/>
+        <field name="search_view_id" ref="view_t4_sqc_kiosk_device_search_status"/>
+        <field name="context">{'search_default_group_factory': 1, 'search_default_group_line': 2, 'sqc_kiosk_unfold_subgroups': True, 'create': False}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Không có thiết bị nào ở trạng thái này</p>
+        </field>
+    </record>
 
-    <menuitem id="menu_t4_sqc_kiosk_device"
-              name="Kiosk Devices"
-              parent="menu_t4_sqc_kios_root"
-              action="action_t4_sqc_kiosk_device"
-              sequence="10"
-              groups="group_t4_sqc_kcs_manager"/>
+    <!-- Giám sát kết nối (theo hoạt động phiên nhân viên, tính lại mỗi lần mở) -->
+    <record id="action_t4_sqc_kiosk_device_online" model="ir.actions.act_window">
+        <field name="name">Đang online</field>
+        <field name="res_model">t4.sqc.kiosk.device</field>
+        <field name="view_mode">list,kanban,form</field>
+        <field name="search_view_id" ref="view_t4_sqc_kiosk_device_search"/>
+        <field name="domain">[('connection_status', '=', 'online')]</field>
+        <field name="context">{'create': False}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Không có máy nào đang online</p>
+        </field>
+    </record>
 
-    <menuitem id="menu_t4_sqc_kiosk_employee"
-              name="Nhân viên Kiosk"
-              parent="menu_t4_sqc_kios_root"
-              action="action_t4_sqc_kiosk_employee"
-              sequence="20"
-              groups="group_t4_sqc_kcs_manager"/>
+    <record id="action_t4_sqc_kiosk_device_offline" model="ir.actions.act_window">
+        <field name="name">Mất kết nối</field>
+        <field name="res_model">t4.sqc.kiosk.device</field>
+        <field name="view_mode">list,kanban,form</field>
+        <field name="search_view_id" ref="view_t4_sqc_kiosk_device_search"/>
+        <field name="domain">[('connection_status', '=', 'offline')]</field>
+        <field name="context">{'create': False}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Không có máy nào mất kết nối</p>
+            <p>Không có hoạt động trong phiên nhân viên quá ngưỡng Offline (mặc định 15 phút). Mất kết nối không làm đổi tình trạng tài sản.</p>
+        </field>
+    </record>
+
+    <record id="action_t4_sqc_kiosk_device_warning" model="ir.actions.act_window">
+        <field name="name">Cảnh báo kết nối</field>
+        <field name="res_model">t4.sqc.kiosk.device</field>
+        <field name="view_mode">list,kanban,form</field>
+        <field name="search_view_id" ref="view_t4_sqc_kiosk_device_search"/>
+        <field name="domain">[('connection_status', '=', 'warning')]</field>
+        <field name="context">{'create': False}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Không có máy nào đang cảnh báo</p>
+            <p>Hoạt động cuối trong phiên nhân viên đã quá ngưỡng Online (mặc định 6 phút) nhưng chưa tới ngưỡng Offline.</p>
+        </field>
+    </record>
+
+    <record id="action_server_t4_sqc_kiosk_device_retire" model="ir.actions.server">
+        <field name="name">Thanh lý / Ngừng hoạt động</field>
+        <field name="model_id" ref="model_t4_sqc_kiosk_device"/>
+        <field name="binding_model_id" ref="model_t4_sqc_kiosk_device"/>
+        <field name="binding_view_types">form</field>
+        <field name="group_ids" eval="[(4, ref('group_t4_sqc_kcs_manager'))]"/>
+        <field name="state">code</field>
+        <field name="code">action = env['t4.sqc.kiosk.device.retire.wizard'].create({'device_id': record.id}).action_open()</field>
+    </record>
 </odoo>

@@ -1,11 +1,12 @@
 (function () {
     'use strict';
 
+    const HEARTBEAT_INTERVAL_MS = 5 * 60 * 1000;
+
     function initKiosk() {
         const root = document.querySelector('#sqc_kiosk_root');
         if (!root) return;
 
-        const deviceUid = root.dataset.deviceUid;
         const state = {
             employee: null,
             context: null,
@@ -29,6 +30,14 @@
             .replace(/"/g, '&quot;')
             .replace(/'/g, '&#039;');
 
+        // Phiên bị backend thu hồi (hết hạn / bị thay / bị buộc đăng xuất):
+        // quay về màn hình đăng nhập và không bao giờ resolve, để caller
+        // không tiếp tục render/ghi thông báo lên màn hình đã bị thay.
+        const handleSessionExpired = (payload) => {
+            resetToLogin(payload.error || 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+            return new Promise(() => {});
+        };
+
         const post = async (url, body = {}) => {
             const response = await fetch(url, {
                 method: 'POST',
@@ -43,6 +52,7 @@
             } catch (_) {
                 payload = {};
             }
+            if (payload.code === 'session_expired') return handleSessionExpired(payload);
             if (!response.ok || payload.error) {
                 const serverMessage = payload.error || payload.message;
                 throw new Error(
@@ -56,13 +66,16 @@
         const get = async (url) => {
             const response = await fetch(url, {credentials: 'same-origin'});
             const payload = await response.json().catch(() => ({}));
+            if (payload.code === 'session_expired') return handleSessionExpired(payload);
             if (!response.ok || payload.error) {
                 throw new Error(payload.error || 'Không thể tải dữ liệu.');
             }
             return payload;
         };
 
-        const api = (path) => `/api/kcs-kiosk${path}`;
+        // Backend vẫn kiểm cookie terminal phải thuộc đúng UUID này.
+        const deviceUid = root.dataset.deviceUid || '';
+        const api = (path, query = '') => `/api/kcs-kiosk${path}/${encodeURIComponent(deviceUid)}${query}`;
 
         // ------------------------------------------------------------
         // Chống "double touch" trên màn hình cảm ứng.
@@ -256,7 +269,7 @@
             state.history = {loading: true, results: [], error: ''};
             renderInspectionScreen(document.querySelector('#kiosk_message')?.textContent || '');
             try {
-                const payload = await get(api(`/history/${encodeURIComponent(deviceUid)}?q=${encodeURIComponent(serial)}`));
+                const payload = await get(api('/history', `?q=${encodeURIComponent(serial)}`));
                 // Server trả mới -> cũ; hiển thị KCS Lần 1 (cũ nhất) -> Lần N (mới nhất).
                 const results = [...(payload.results || [])].reverse();
                 state.history = {loading: false, results, error: ''};
@@ -294,7 +307,7 @@
                 body = results.map((item, index) => {
                     const rows = historyDefectRows(item);
                     return `
-                        <article class="sqc-kiosk-history-card ${item.overall_result === 'fail' ? 'is-fail' : 'is-pass'}">
+                        <article class="sqc-kiosk-history-card ${['fail', 'unrepairable'].includes(item.overall_result) ? 'is-fail' : 'is-pass'}">
                             <div class="sqc-kiosk-history-card-top">
                                 <span class="sqc-kiosk-history-pill">KCS Lần ${index + 1}</span>
                                 <span class="sqc-kiosk-history-time">${esc(dateText(item.inspect_time))}</span>
@@ -317,21 +330,27 @@
                 </section>`;
         }
 
+        function resetToLogin(message = '') {
+            document.querySelector('#sqc_kiosk_modal')?.remove();
+            state.employee = null;
+            state.context = null;
+            state.inspection = null;
+            state.locked = true;
+            state.busy = false;
+            state.activeCheckId = null;
+            state.previousResult = null;
+            state.lastScannedRfid = '';
+            clearKcsTimer();
+            resetHistory();
+            renderLogin(message);
+        }
+
         function bindLogout() {
             document.querySelector('#logout')?.addEventListener('click', async () => {
                 try {
-                    await post(api(`/logout/${encodeURIComponent(deviceUid)}`));
+                    await post(api('/logout'));
                 } finally {
-                    state.employee = null;
-                    state.context = null;
-                    state.inspection = null;
-                    state.locked = true;
-                    state.activeCheckId = null;
-                    state.previousResult = null;
-                    state.lastScannedRfid = '';
-                    clearKcsTimer();
-                    resetHistory();
-                    renderLogin();
+                    resetToLogin();
                 }
             });
         }
@@ -341,62 +360,43 @@
             return String(value).replace('T', ' ').replace('Z', '');
         }
 
-        function renderSetup() {
-            const context = state.context || {};
-            const kiosk = context.kiosk || {};
+        function renderPending() {
             shell(`
-                <section class="sqc-kiosk-card sqc-kiosk-login-card">
-                    <h2>THIẾT LẬP KIOSK</h2>
-                    <p class="sqc-kiosk-muted">Thiết bị này chưa được kết nối với Backend.</p>
-                    <label>URL Backend</label>
-                    <input id="backend_url" value="${esc(location.origin)}"/>
-                    <label>Mã xác thực</label>
-                    <input id="auth_code" type="password"/>
-                    <label>UUID</label>
-                    <div class="sqc-kiosk-readonly">${esc(kiosk.uuid || deviceUid)}</div>
-                    <button id="connect_btn" class="sqc-kiosk-primary sqc-kiosk-big-button">KẾT NỐI</button>
-                    <div id="setup_msg" class="sqc-kiosk-message"></div>
+                <section class="sqc-kiosk-error">
+                    <h2>Đang chờ quản trị viên cấu hình</h2>
+                    <p>Thiết bị đã đăng ký nhưng chưa được cấu hình Nhà xưởng/Chuyền/Kế hoạch KCS.</p>
+                    <button id="reload" class="sqc-kiosk-primary">Tải lại</button>
                 </section>`);
-            document.querySelector('#connect_btn').onclick = async () => {
-                const message = document.querySelector('#setup_msg');
-                try {
-                    message.textContent = 'Đang kết nối...';
-                    await post(api(`/setup/${encodeURIComponent(deviceUid)}`), {
-                        backend_url: document.querySelector('#backend_url').value,
-                        auth_code: document.querySelector('#auth_code').value,
-                    });
-                    await loadContext();
-                    renderLogin();
-                } catch (error) {
-                    message.textContent = error.message;
-                }
-            };
+            document.querySelector('#reload').onclick = () => window.location.reload();
         }
 
-        function renderLogin() {
+        function renderLogin(notice = '') {
             shell(`
                 <section class="sqc-kiosk-card sqc-kiosk-login-card">
                     <div class="sqc-kiosk-login-title">NHÂN VIÊN KCS LOGIN</div>
                     <label>Mã nhân viên</label>
-                    <input id="employee_code" autocomplete="username" autofocus placeholder="Mã nhân viên"/>
+                    <input id="employee_code" autocomplete="username" autofocus inputmode="numeric" maxlength="10" placeholder="Mã nhân viên"/>
                     <label>Mật khẩu</label>
-                    <input id="password" type="password" autocomplete="current-password" placeholder="Mật khẩu"/>
+                    <input id="password" type="password" autocomplete="current-password" inputmode="numeric" maxlength="6" placeholder="PIN 6 số"/>
                     <button id="login" class="sqc-kiosk-primary sqc-kiosk-big-button">ĐĂNG NHẬP</button>
-                    <div id="login_msg" class="sqc-kiosk-message"></div>
+                    <div id="login_msg" class="sqc-kiosk-message">${esc(notice)}</div>
                 </section>`);
             const submit = async () => {
                 const message = document.querySelector('#login_msg');
                 try {
                     message.textContent = 'Đang đăng nhập...';
-                    const payload = await post(api(`/login/${encodeURIComponent(deviceUid)}`), {
+                    const payload = await post(api('/login'), {
                         code: document.querySelector('#employee_code').value.trim(),
-                        password: document.querySelector('#password').value,
+                        password: document.querySelector('#password').value.trim(),
                     });
                     state.employee = payload.employee;
                     state.context = payload.context;
                     state.inspection = null;
                     state.locked = true;
                     state.activeCheckId = null;
+                    state.previousResult = null;
+                    clearKcsTimer();
+                    resetHistory();
                     renderInspectionScreen();
                 } catch (error) {
                     message.textContent = error.message;
@@ -432,11 +432,16 @@
             return [...groups.values()];
         }
 
+        // Route ảnh ưu tiên tài liệu của inspection đang chạy (có thể là tài
+        // liệu riêng của variant đã quét), nên thêm id inspection vào URL để
+        // trình duyệt không trả nhầm ảnh cache của tài liệu theo kế hoạch.
         function documentImageUrls() {
-            const document = state.context?.document || state.context?.documents?.[0] || {};
+            const doc = state.context?.document || state.context?.documents?.[0] || {};
+            const suffix = state.inspection ? `&inspection=${state.inspection.id}` : '';
+            const withSuffix = (url) => (url ? `${url}${suffix}` : '');
             return {
-                front: document.image_url_front || document.image_url || '',
-                back: document.image_url_back || '',
+                front: withSuffix(doc.image_url_front || doc.image_url || ''),
+                back: withSuffix(doc.image_url_back || ''),
             };
         }
 
@@ -736,7 +741,7 @@
             const message = document.querySelector('#kiosk_message');
             try {
                 await answerCheck(checkId, false, [], message);
-                if (Number(state.activeCheckId) === checkId) state.activeCheckId = null;
+                if (Number(state.activeCheckId) === Number(checkId)) state.activeCheckId = null;
                 await refreshInspection(true);
             } catch (error) {
                 message.textContent = error.message;
@@ -861,7 +866,7 @@
             try {
                 state.busy = true;
                 message.textContent = hasDefect ? 'Đang lưu vị trí lỗi...' : 'Đang bỏ ghi nhận lỗi...';
-                await post(api(`/check/${checkId}`), {
+                await post(`/api/kcs-kiosk/check/${checkId}`, {
                     kiosk_uuid: deviceUid,
                     has_defect: hasDefect,
                     quantity: locationPoints.length,
@@ -878,12 +883,33 @@
         }
 
         async function refreshInspection(render = true) {
-            const payload = await get(api(`/state/${encodeURIComponent(deviceUid)}`));
-            state.employee = payload.employee;
+            const payload = await get(api('/state'));
+            state.employee = {...(state.employee || {}), ...(payload.employee || {})};
             state.inspection = payload.inspection;
             state.locked = !!payload.locked;
             syncKcsTimer(payload.inspection);
             if (render) renderInspectionScreen();
+        }
+
+        // Odoo hỏi RFID Gateway vật lý (FastAPI) lấy một EPC. Gateway không
+        // khả dụng (vd. đang test không có phần cứng) thì cho nhập mã thủ công.
+        async function readRfid(message) {
+            try {
+                const scan = await post(api('/rfid/scan'), {timeout_seconds: 8});
+                const rfid = String(scan.epc || scan.rfid || '').trim().toUpperCase();
+                if (!rfid) throw new Error('Đầu đọc RFID không trả về EPC.');
+                return rfid;
+            } catch (scanError) {
+                if (message) message.textContent = '';
+                return showKioskModal({
+                    title: 'QUÉT RFID SẢN PHẨM',
+                    message: `${scanError.message}\n\nBạn có muốn nhập mã RFID thủ công không?`,
+                    input: true,
+                    okText: 'Xác nhận',
+                    cancelText: 'Hủy',
+                    placeholder: 'Mã RFID sản phẩm',
+                });
+            }
         }
 
         async function handleRfid() {
@@ -894,23 +920,16 @@
                 state.busy = true;
                 if (message) message.textContent = 'Đang chờ đầu đọc RFID...';
 
-                // The browser no longer simulates an RFID serial number.
-                // Odoo asks the physical FastAPI gateway for one EPC, then
-                // sends that EPC through the existing KCS business endpoint.
-                const scan = await post(
-                    api(`/rfid/scan/${encodeURIComponent(deviceUid)}`),
-                    {timeout_seconds: 8},
-                );
-                const rfid = String(scan.epc || scan.rfid || '').trim().toUpperCase();
-                if (!rfid) throw new Error('Đầu đọc RFID không trả về EPC.');
+                const rfid = await readRfid(message);
+                if (!rfid) {
+                    if (message) message.textContent = '';
+                    return;
+                }
 
                 state.lastScannedRfid = rfid;
                 if (message) message.textContent = `Đã đọc RFID: ${rfid}. Đang tải thông tin sản phẩm...`;
 
-                const payload = await post(
-                    api(`/rfid/${encodeURIComponent(deviceUid)}`),
-                    {rfid},
-                );
+                const payload = await post(api('/rfid'), {rfid});
 
                 if (payload.mode === 'start') {
                     state.inspection = payload.inspection;
@@ -939,12 +958,13 @@
                     const confirmed = await showKioskModal({
                         title: 'CẢNH BÁO THỜI GIAN KCS',
                         message: `Bạn chỉ mới KCS sản phẩm này trong vòng ${seconds} giây. Thời gian tối thiểu là ${min} giây.\n\nBạn có chắc chắn muốn xác nhận và lưu kết quả không?`,
+                        confirm: true,
                         okText: 'Xác nhận lưu',
                         cancelText: 'Tiếp tục KCS',
                     });
                     if (confirmed) {
                         if (message) message.textContent = 'Đang xác nhận kết quả KCS...';
-                        const saved = await post(api(`/rfid/${encodeURIComponent(deviceUid)}`), {
+                        const saved = await post(api('/rfid'), {
                             rfid,
                             confirm_short_duration: true,
                         });
@@ -979,12 +999,12 @@
         }
 
         async function loadContext() {
-            const payload = await get(api(`/context/${encodeURIComponent(deviceUid)}`));
+            const payload = await get(api('/context'));
             if (!payload.authenticated) {
                 state.context = payload;
                 return payload;
             }
-            state.employee = payload.employee;
+            state.employee = {...(state.employee || {}), ...(payload.employee || {})};
             state.context = payload.context;
             state.locked = payload.locked !== false;
             if (state.context && !state.context.kcs_min_seconds) state.context.kcs_min_seconds = 30;
@@ -993,11 +1013,11 @@
 
         async function start() {
             try {
-                if (!deviceUid) throw new Error('Không tìm thấy UUID Kiosk trên trang.');
                 root.innerHTML = '<div class="sqc-kiosk-loading">Đang tải màn hình KCS...</div>';
+                if (!deviceUid) throw new Error('Không tìm thấy UUID Kiosk trên trang.');
                 const payload = await loadContext();
-                if (payload.setup_state && payload.setup_state !== 'connected') return renderSetup();
                 if (payload.pairing_state === 'disabled') throw new Error('Kiosk đang bị vô hiệu hóa.');
+                if (payload.pairing_state && payload.pairing_state !== 'ready') return renderPending();
                 if (!payload.authenticated) return renderLogin();
                 if (payload.locked === false) {
                     await refreshInspection(false);
@@ -1027,6 +1047,15 @@
         });
         // Bộ đếm giây KCS chạy mỗi 250ms, chỉ cập nhật chữ (không render lại cả màn hình).
         setInterval(updateKcsTimer, 250);
+        // Heartbeat ~5 phút/lần; backend chỉ ghi nhận khi phiên nhân viên còn hợp lệ.
+        // Lỗi mạng bỏ qua: lần sau gửi lại.
+        const sendHeartbeat = () => fetch(api('/heartbeat'), {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            credentials: 'same-origin',
+            body: '{}',
+        }).catch(() => {});
+        setInterval(sendHeartbeat, HEARTBEAT_INTERVAL_MS);
         start();
     }
 

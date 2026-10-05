@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Enrollment Batch -->
+    <record id="view_t4_sqc_kiosk_enrollment_batch_list" model="ir.ui.view">
+        <field name="name">t4.sqc.kiosk.enrollment.batch.list</field>
+        <field name="model">t4.sqc.kiosk.enrollment.batch</field>
+        <field name="arch" type="xml">
+            <list string="Đợt mã đăng ký">
+                <field name="name"/>
+                <field name="category_id"/>
+                <field name="quantity"/>
+                <field name="used_count"/>
+                <field name="remaining_count"/>
+                <field name="expires_at"/>
+                <field name="state"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_t4_sqc_kiosk_enrollment_batch_form" model="ir.ui.view">
+        <field name="name">t4.sqc.kiosk.enrollment.batch.form</field>
+        <field name="model">t4.sqc.kiosk.enrollment.batch</field>
+        <field name="arch" type="xml">
+            <form string="Đợt mã đăng ký">
+                <header>
+                    <button name="action_generate_codes_and_show" type="object" string="Sinh mã đăng ký"
+                            class="btn-primary" invisible="state != 'draft'"/>
+                    <button name="action_cancel" type="object" string="Hủy đợt"
+                            invisible="state in ('cancelled', 'completed')"
+                            confirm="Hủy đợt sẽ thu hồi toàn bộ mã còn khả dụng. Tiếp tục?"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,active,completed"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="name" readonly="1"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="category_id" options="{'no_create': True}" readonly="state != 'draft'"/>
+                            <field name="quantity" readonly="state != 'draft'"/>
+                            <field name="expires_at" readonly="state != 'draft'"/>
+                        </group>
+                        <group>
+                            <field name="used_count"/>
+                            <field name="remaining_count"/>
+                            <field name="created_by"/>
+                            <field name="created_at"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Mã đăng ký">
+                            <field name="code_ids" readonly="1">
+                                <list>
+                                    <field name="code_display"/>
+                                    <field name="state"/>
+                                    <field name="used_at"/>
+                                    <field name="used_device_id"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_t4_sqc_kiosk_enrollment_batch" model="ir.actions.act_window">
+        <field name="name">Đợt mã đăng ký</field>
+        <field name="res_model">t4.sqc.kiosk.enrollment.batch</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <!-- Enrollment Code (browse-only, generated via terminal enrollment) -->
+    <record id="view_t4_sqc_kiosk_enrollment_code_list" model="ir.ui.view">
+        <field name="name">t4.sqc.kiosk.enrollment.code.list</field>
+        <field name="model">t4.sqc.kiosk.enrollment.code</field>
+        <field name="arch" type="xml">
+            <list string="Lịch sử mã đăng ký" create="0"
+                  decoration-muted="state in ('expired', 'revoked')"
+                  decoration-success="state == 'used'">
+                <field name="code_display"/>
+                <field name="category_id"/>
+                <field name="batch_id"/>
+                <field name="state" widget="badge"
+                       decoration-info="state == 'available'"
+                       decoration-success="state == 'used'"/>
+                <field name="expires_at"/>
+                <field name="used_at"/>
+                <field name="used_device_id"/>
+                <field name="created_by" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_t4_sqc_kiosk_enrollment_code_search" model="ir.ui.view">
+        <field name="name">t4.sqc.kiosk.enrollment.code.search</field>
+        <field name="model">t4.sqc.kiosk.enrollment.code</field>
+        <field name="arch" type="xml">
+            <search string="Lịch sử mã đăng ký">
+                <field name="code_display"/>
+                <field name="category_id"/>
+                <field name="batch_id"/>
+                <field name="used_device_id"/>
+                <filter name="created" string="Ngày tạo" date="create_date"/>
+                <group>
+                    <filter name="group_category" string="Danh mục" context="{'group_by': 'category_id'}"/>
+                    <filter name="group_batch" string="Đợt" context="{'group_by': 'batch_id'}"/>
+                    <filter name="group_state" string="Trạng thái" context="{'group_by': 'state'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- Lịch sử đăng ký: mã đã dùng và thiết bị được tạo từ mã đó -->
+    <record id="action_t4_sqc_kiosk_enrollment_code_history" model="ir.actions.act_window">
+        <field name="name">Lịch sử đăng ký</field>
+        <field name="res_model">t4.sqc.kiosk.enrollment.code</field>
+        <field name="view_mode">list</field>
+        <field name="search_view_id" ref="view_t4_sqc_kiosk_enrollment_code_search"/>
+        <field name="domain">[('state', '=', 'used')]</field>
+        <field name="context">{'create': False}</field>
+    </record>
+
+    <!-- Device session (employee login/logout) history -->
+    <record id="view_t4_sqc_kiosk_device_session_list" model="ir.ui.view">
+        <field name="name">t4.sqc.kiosk.device.session.list</field>
+        <field name="model">t4.sqc.kiosk.device.session</field>
+        <field name="arch" type="xml">
+            <list string="Lịch sử đăng nhập Kiosk" create="0" edit="0" decoration-success="active">
+                <field name="device_id"/>
+                <field name="kcs_employee_id"/>
+                <field name="login_at"/>
+                <field name="last_activity_at"/>
+                <field name="logout_at"/>
+                <field name="duration_minutes"/>
+                <field name="close_reason"/>
+                <field name="active" widget="boolean"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_t4_sqc_kiosk_device_session_search" model="ir.ui.view">
+        <field name="name">t4.sqc.kiosk.device.session.search</field>
+        <field name="model">t4.sqc.kiosk.device.session</field>
+        <field name="arch" type="xml">
+            <search string="Lịch sử đăng nhập Kiosk">
+                <field name="device_id"/>
+                <field name="kcs_employee_id"/>
+                <filter name="open" string="Đang mở" domain="[('active', '=', True)]"/>
+                <filter name="closed" string="Đã kết thúc" domain="[('active', '=', False)]"/>
+                <separator/>
+                <filter name="login_at" string="Ngày đăng nhập" date="login_at"/>
+                <group>
+                    <filter name="group_device" string="Thiết bị" context="{'group_by': 'device_id'}"/>
+                    <filter name="group_employee" string="Nhân viên" context="{'group_by': 'kcs_employee_id'}"/>
+                    <filter name="group_close_reason" string="Lý do kết thúc" context="{'group_by': 'close_reason'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_t4_sqc_kiosk_device_session" model="ir.actions.act_window">
+        <field name="name">Lịch sử phiên đăng nhập</field>
+        <field name="res_model">t4.sqc.kiosk.device.session</field>
+        <field name="view_mode">list</field>
+        <field name="search_view_id" ref="view_t4_sqc_kiosk_device_session_search"/>
+        <field name="context">{'active_test': False, 'search_default_open': 1}</field>
+    </record>
+
+    <record id="action_server_t4_sqc_kiosk_device_session_force_logout" model="ir.actions.server">
+        <field name="name">Buộc đăng xuất</field>
+        <field name="model_id" ref="model_t4_sqc_kiosk_device_session"/>
+        <field name="binding_model_id" ref="model_t4_sqc_kiosk_device_session"/>
+        <field name="binding_view_types">list</field>
+        <field name="group_ids" eval="[(4, ref('group_t4_sqc_kcs_manager'))]"/>
+        <field name="state">code</field>
+        <field name="code">records.action_force_logout()</field>
+    </record>
+
+    <!-- Show-codes wizard (opened right after generating a batch) -->
+    <record id="view_t4_sqc_kiosk_enrollment_batch_show_codes_form" model="ir.ui.view">
+        <field name="name">t4.sqc.kiosk.enrollment.batch.show.codes.form</field>
+        <field name="model">t4.sqc.kiosk.enrollment.batch.show.codes</field>
+        <field name="arch" type="xml">
+            <form string="Mã đăng ký vừa sinh">
+                <div class="alert alert-warning" role="alert">
+                    Đây là lần duy nhất bạn có thể xem các mã này ở dạng đầy đủ. Hãy sao chép/in ngay.
+                </div>
+                <field name="codes_text" readonly="1" widget="CopyClipboardText" class="font-monospace"/>
+                <footer>
+                    <button string="Đóng" special="cancel" class="btn-primary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+</odoo>

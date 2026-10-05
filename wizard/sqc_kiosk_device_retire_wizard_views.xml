@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_t4_sqc_kiosk_device_retire_wizard_form" model="ir.ui.view">
+        <field name="name">t4.sqc.kiosk.device.retire.wizard.form</field>
+        <field name="model">t4.sqc.kiosk.device.retire.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Thanh lý / Ngừng hoạt động">
+                <group>
+                    <field name="device_id" colspan="2"/>
+                </group>
+                <div class="alert alert-warning" role="alert">
+                    <p><strong>Việc thanh lý sẽ:</strong></p>
+                    <ul class="mb-0">
+                        <li>Kết thúc việc sử dụng thiết bị và đóng phiên kiosk đang mở.</li>
+                        <li>Thu hồi quyền terminal; cookie hiện tại sẽ không thể xác thực lại.</li>
+                        <li>Giữ UUID nội bộ và lịch sử thiết bị để tra cứu.</li>
+                    </ul>
+                </div>
+                <footer>
+                    <button name="action_confirm_retirement" type="object"
+                            string="Xác nhận thanh lý" class="btn-danger"/>
+                    <button string="Hủy" special="cancel" class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

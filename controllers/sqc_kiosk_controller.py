@@ -7,18 +7,35 @@ from odoo.http import request
 from odoo.exceptions import UserError
 from odoo.tools.mimetypes import guess_mimetype
 
-from ..services.sqc_kiosk_context import SqcKioskContextService
+from ..models.sqc_kiosk_device_session import SqcKioskSessionConflict
 from ..services.rfid_gateway import SqcRfidGatewayService
-
+from ..services.sqc_kiosk_context import SqcKioskContextService
+from ..services.terminal_service import SqcKioskTerminalService
 
 _logger = logging.getLogger(__name__)
 
 
+class SqcKioskSessionExpired(UserError):
+    """Phiên đăng nhập kiosk không còn hợp lệ (hết hạn, bị thay, bị buộc đăng xuất)."""
+
+
+class SqcKioskDeviceMismatch(UserError):
+    """Không có cookie terminal hợp lệ cho UUID trên URL."""
+
+
 class SqcKioskController(http.Controller):
     SESSION_DEVICE = 'sqc_kiosk_device_uid'
-    SESSION_EMPLOYEE = 'sqc_kiosk_employee_id'
+    SESSION_EMPLOYEE = 'sqc_kiosk_kcs_employee_id'
     SESSION_INSPECTION = 'sqc_kiosk_inspection_id'
     SESSION_RFID = 'sqc_kiosk_rfid'
+    SESSION_RECORD = 'sqc_kiosk_session_id'
+    SESSION_KEYS = (
+        SESSION_DEVICE,
+        SESSION_EMPLOYEE,
+        SESSION_INSPECTION,
+        SESSION_RFID,
+        SESSION_RECORD,
+    )
 
     @staticmethod
     def _body():
@@ -30,26 +47,74 @@ class SqcKioskController(http.Controller):
         except (TypeError, ValueError):
             return {}
 
-    def _get_kiosk(self, device_uid):
-        return SqcKioskContextService.get_kiosk(request.env, device_uid)
+    def _get_device(self, device_uid=None):
+        """Thiết bị của cookie terminal. UUID trên URL chỉ là định tuyến: nó
+        phải khớp với thiết bị của cookie, nếu không coi như chưa đăng ký."""
+        device = SqcKioskTerminalService.resolve_current_device(request.env)
+        if device and device_uid is not None and device.device_uid != device_uid:
+            return device.browse()
+        return device
 
-    def _require_kiosk(self, device_uid):
-        kiosk = self._get_kiosk(device_uid)
-        if not kiosk:
-            raise UserError('Kiosk không tồn tại hoặc đã bị tắt.')
-        return kiosk
+    def _require_device(self, device_uid, allow_disabled=False):
+        device = self._get_device(device_uid)
+        if not device:
+            raise SqcKioskDeviceMismatch(
+                'Kiosk chưa được đăng ký trên trình duyệt này. '
+                'Vui lòng kết nối tại /sqc-kiosk/connect.'
+            )
+        # Vô hiệu hóa giữ nguyên cookie terminal nên phải chặn ở đây.
+        if device.pairing_state == 'disabled' and not allow_disabled:
+            raise UserError('Kiosk đang bị vô hiệu hóa. Vui lòng liên hệ quản trị viên.')
+        return device
 
-    def _employee(self, device_uid=None):
-        if device_uid and request.session.get(self.SESSION_DEVICE) != device_uid:
-            return request.env['hr.employee']
+    def _clear_kiosk_session(self):
+        for key in self.SESSION_KEYS:
+            request.session.pop(key, None)
+
+    def _employee(self, device=None):
+        """Nhân viên KCS (t4.sqc.employee) đang đăng nhập kiosk trên `device`.
+
+        Bản ghi t4.sqc.kiosk.device.session là nguồn sự thật: phiên Odoo chỉ
+        giữ id của bản ghi đó. Bản ghi đã đóng (logout/timeout/bị thay/bị buộc
+        đăng xuất) hoặc quá hạn không hoạt động -> coi như chưa đăng nhập.
+        """
+        empty = request.env['t4.sqc.employee']
+        if device and request.session.get(self.SESSION_DEVICE) != device.id:
+            return empty
         employee_id = request.session.get(self.SESSION_EMPLOYEE)
+        session_id = request.session.get(self.SESSION_RECORD)
+        if not employee_id or not session_id:
+            return empty
+        session = request.env['t4.sqc.kiosk.device.session'].sudo().with_context(
+            active_test=False
+        ).browse(int(session_id)).exists()
+        if (
+            not session
+            or not session.active
+            or session.kcs_employee_id.id != employee_id
+            or (device and session.device_id != device)
+        ):
+            self._clear_kiosk_session()
+            return empty
+        if session._is_expired():
+            session.action_close('timeout')
+            self._clear_kiosk_session()
+            return empty
+        session.touch()
+        SqcKioskTerminalService.touch(device)
         return SqcKioskContextService._employee(request.env, employee_id)
 
-    def _inspection(self, device_uid):
-        self._require_kiosk(device_uid)
-        employee = self._employee(device_uid)
+    def _require_employee(self, device):
+        employee = self._employee(device)
         if not employee:
-            raise UserError('Chưa đăng nhập nhân viên KCS.')
+            raise SqcKioskSessionExpired(
+                'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
+            )
+        return employee
+
+    def _inspection(self, device_uid=None):
+        device = self._require_device(device_uid)
+        employee = self._require_employee(device)
         inspection_id = request.session.get(self.SESSION_INSPECTION)
         if not inspection_id:
             raise UserError('Chưa quét RFID để bắt đầu lượt KCS.')
@@ -60,14 +125,30 @@ class SqcKioskController(http.Controller):
             raise UserError('Không tìm thấy lượt KCS hiện tại.')
         return employee, inspection
 
+    def _active_inspection(self):
+        """Lượt KCS đang chạy của phiên, hoặc rỗng.
+
+        Phiên có thể còn giữ inspection_id cũ sau khi DB/module được reset
+        hoặc lượt đã chốt ở nơi khác. Không coi đó là lỗi: dọn phiên để kiosk
+        trở về trạng thái sẵn sàng quét RFID.
+        """
+        inspection_model = request.env['t4.sqc.inspection'].sudo()
+        inspection_id = request.session.get(self.SESSION_INSPECTION)
+        if not inspection_id:
+            return inspection_model
+        inspection = inspection_model.browse(int(inspection_id)).exists()
+        if not inspection or inspection.state != 'in_progress':
+            request.session[self.SESSION_INSPECTION] = False
+            request.session[self.SESSION_RFID] = False
+            return inspection_model
+        return inspection
+
     @staticmethod
-    def _employee_payload(employee, code=None):
-        """Thông tin nhân viên gửi cho Kiosk, kèm avatar (hr.employee) dạng data URI."""
-        payload = {'id': employee.id, 'name': employee.name, 'avatar': ''}
-        if code is not None:
-            payload['code'] = code
+    def _employee_payload(employee):
+        """Thông tin nhân viên gửi cho Kiosk, kèm avatar (hr.employee đi kèm) dạng data URI."""
+        payload = dict(SqcKioskContextService.serialize_employee(employee), avatar='')
         try:
-            raw = employee.sudo().avatar_128
+            raw = employee.sudo().employee_id.avatar_128
             if raw:
                 raw_b64 = raw.decode() if isinstance(raw, bytes) else raw
                 data = base64.b64decode(raw_b64)
@@ -97,153 +178,186 @@ class SqcKioskController(http.Controller):
         return request.make_json_response(payload, status=status)
 
     @classmethod
-    def _error_response(cls, exc, status=400, where='kcs-kiosk'):
-        # IMPORTANT: psycopg2 errors leave the current PostgreSQL transaction
-        # aborted. If we only catch the exception and return JSON, Odoo will
-        # flush again at the end of the request and raise the misleading:
-        #   current transaction is aborted, commands ignored...
-        # Roll back first so the original database error remains visible and
-        # the next request is not poisoned by the failed transaction.
-        try:
-            request.env.cr.rollback()
-        except Exception:
-            _logger.exception('KCS Kiosk rollback itself failed')
-
-        _logger.exception('KCS Kiosk request failed at %s: %s', where, exc)
+    def _error_response(cls, exc, status=400, where='sqc-kiosk'):
+        # Lỗi psycopg2 để transaction PostgreSQL ở trạng thái aborted. Nếu chỉ
+        # bắt lỗi rồi trả JSON, Odoo flush lại cuối request và ném lỗi thứ cấp
+        # "current transaction is aborted". Rollback trước để giữ lỗi gốc.
+        # UserError nghiệp vụ không rollback: vd. đóng phiên hết hạn trước khi
+        # báo session_expired vẫn phải được lưu.
+        if not isinstance(exc, UserError):
+            _logger.exception('SQC Kiosk request failed at %s: %s', where, exc)
+            try:
+                request.env.cr.rollback()
+            except Exception:
+                _logger.exception('SQC Kiosk rollback failed')
+        if isinstance(exc, SqcKioskSessionExpired):
+            return cls._response(
+                {'ok': False, 'error': str(exc), 'code': 'session_expired'},
+                status=401,
+            )
+        if isinstance(exc, SqcKioskDeviceMismatch):
+            return cls._response(
+                {'ok': False, 'error': str(exc), 'code': 'terminal_required'},
+                status=401,
+            )
         return cls._response({'ok': False, 'error': str(exc)}, status=status)
+
+    def _render_disabled(self):
+        self._clear_kiosk_session()
+        return request.render('t4_sqc_kios.kiosk_terminal_page', {
+            'terminal': False, 'mode': 'disabled',
+        })
+
+    @http.route('/sqc-kiosk', type='http', auth='public', website=True, sitemap=False)
+    def open_kiosk(self, **kwargs):
+        device = self._get_device()
+        if not device:
+            return request.redirect('/sqc-kiosk/connect')
+        if device.pairing_state == 'disabled':
+            return self._render_disabled()
+        return request.redirect('/kcs-kiosk/%s' % device.device_uid)
 
     @http.route('/kcs-kiosk/<string:device_uid>', type='http', auth='public',
                 website=True, sitemap=False)
     def render_kiosk(self, device_uid, **kwargs):
-        kiosk = self._get_kiosk(device_uid)
-        if not kiosk:
-            return request.not_found()
+        device = self._get_device()
+        if not device:
+            return request.redirect('/sqc-kiosk/connect')
+        if device.device_uid != device_uid:
+            return request.redirect('/kcs-kiosk/%s' % device.device_uid)
+        if device.pairing_state == 'disabled':
+            return self._render_disabled()
         return request.render('t4_sqc_kios.kcs_kiosk_page', {
-            'kiosk': kiosk,
+            'kiosk': device,
         })
 
-    @http.route('/api/kcs-kiosk/context/<string:device_uid>', type='http',
-                auth='public', methods=['GET'], csrf=False)
+    @http.route('/api/kcs-kiosk/context/<string:device_uid>',
+                type='http', auth='public', methods=['GET'], csrf=False)
     def get_kiosk_context(self, device_uid, **kwargs):
         try:
-            kiosk = self._require_kiosk(device_uid)
-            employee = self._employee(device_uid)
+            device = self._require_device(device_uid, allow_disabled=True)
+            employee = self._employee(device) if device.pairing_state != 'disabled' else None
             if not employee:
                 return self._response({
                     'ok': True,
                     'authenticated': False,
-                    'setup_state': kiosk.setup_state,
-                    'pairing_state': kiosk.pairing_state,
-                    'uuid': kiosk.device_uid,
+                    'uuid': device.device_uid,
+                    'setup_state': 'connected',
+                    'pairing_state': device.pairing_state,
                 })
-            # Session co the con inspection_id cu sau khi DB/module duoc reset.
-            # Khong coi day la loi; kiosk phai tro ve trang san sang quet RFID.
-            inspection_id = request.session.get(self.SESSION_INSPECTION)
-            if inspection_id:
-                inspection = request.env['t4.sqc.inspection'].sudo().browse(
-                    int(inspection_id)
-                ).exists()
-                if not inspection or inspection.state != 'in_progress':
-                    request.session[self.SESSION_INSPECTION] = False
-                    request.session[self.SESSION_RFID] = False
-                    inspection_id = False
-
             return self._response({
                 'ok': True,
                 'authenticated': True,
-                'locked': not bool(inspection_id),
+                'locked': not self._active_inspection(),
                 'employee': self._employee_payload(employee),
-                'context': SqcKioskContextService.build(request.env, kiosk, employee),
+                'context': SqcKioskContextService.build(request.env, device, employee),
             })
         except Exception as exc:
             return self._error_response(exc, 404)
 
-    @http.route('/api/kcs-kiosk/setup/<string:device_uid>', type='http',
-                auth='public', methods=['POST'], csrf=False)
+    @http.route('/api/kcs-kiosk/setup/<string:device_uid>',
+                type='http', auth='public', methods=['POST'], csrf=False)
     def setup(self, device_uid, **kwargs):
+        """Giữ cho client theo hợp đồng cũ. Terminal đã đăng ký bằng mã nên
+        không còn bước thiết lập backend_url/auth_code: body bị bỏ qua."""
         try:
-            kiosk = self._require_kiosk(device_uid)
-            body = self._body()
-            backend_url = (body.get('backend_url') or kwargs.get('backend_url') or '').strip().rstrip('/')
-            auth_code = (body.get('auth_code') or kwargs.get('auth_code') or '').strip()
-            if not backend_url or not auth_code:
-                raise UserError('URL Backend và Mã xác thực là bắt buộc.')
-            kiosk.sudo().write({
-                'backend_url': backend_url,
-                'auth_code': auth_code,
-                'setup_state': 'connected',
-            })
+            device = self._require_device(device_uid, allow_disabled=True)
             return self._response({
                 'ok': True,
-                'uuid': kiosk.device_uid,
-                'status': 'Connected',
-                'backend_url': backend_url,
+                'setup_state': 'connected',
+                'pairing_state': device.pairing_state,
             })
         except Exception as exc:
             return self._error_response(exc)
 
-    @http.route('/api/kcs-kiosk/login/<string:device_uid>', type='http',
-                auth='public', methods=['POST'], csrf=False)
+    @http.route('/api/kcs-kiosk/heartbeat/<string:device_uid>',
+                type='http', auth='public', methods=['POST'], csrf=False)
+    def heartbeat(self, device_uid, **kwargs):
+        """Heartbeat chỉ ghi nhận hoạt động khi có phiên nhân viên hợp lệ."""
+        device = self._get_device(device_uid)
+        if not device:
+            return self._response({'ok': False, 'error': 'Kiosk chưa được đăng ký.'}, status=401)
+        employee = self._employee(device) if device.pairing_state != 'disabled' else None
+        return self._response({
+            'ok': True,
+            'authenticated': bool(employee),
+            'pairing_state': device.pairing_state,
+        })
+
+    @http.route('/api/kcs-kiosk/login/<string:device_uid>',
+                type='http', auth='public', methods=['POST'], csrf=False)
     def employee_login(self, device_uid, **kwargs):
         try:
-            kiosk = self._require_kiosk(device_uid)
+            device = self._require_device(device_uid)
+            # Kiểm máy trước khi xác thực: máy chưa setup / bảo trì / hỏng /
+            # ngừng hoạt động thì không tốn lượt thử PIN.
+            device._check_usable()
             body = self._body()
-            code = (body.get('code') or body.get('employee_code') or kwargs.get('employee_code') or '').strip()
-            password = body.get('password') or kwargs.get('password') or ''
-            credential = request.env['t4.sqc.kiosk.employee'].authenticate(code, password)
-            employee = credential.employee_id.sudo()
+            code = (body.get('code') or body.get('login') or kwargs.get('code') or '').strip()
+            pin = body.get('pin') or body.get('password') or kwargs.get('pin') or ''
+            # Mã + PIN, rồi kiểm quyền: Nhân viên KCS không vào terminal Sửa chữa
+            # và ngược lại.
+            employee = SqcKioskContextService.authenticate_employee(
+                request.env, device, code, pin,
+            )
 
-            request.session[self.SESSION_DEVICE] = kiosk.device_uid
+            # Dựng context trước: thiết bị chưa có Kế hoạch KCS thì báo lỗi mà
+            # không mở phiên, tránh nhân viên bị khóa ở máy khác dù chưa vào được.
+            context = SqcKioskContextService.build(request.env, device, employee)
+            session = request.env['t4.sqc.kiosk.device.session'].open_session(device, employee)
+
+            self._clear_kiosk_session()
+            request.session[self.SESSION_DEVICE] = device.id
             request.session[self.SESSION_EMPLOYEE] = employee.id
+            request.session[self.SESSION_RECORD] = session.id
             request.session[self.SESSION_INSPECTION] = False
             request.session[self.SESSION_RFID] = False
 
-            kiosk.sudo().write({
-                'last_operator_id': employee.user_id.id if employee.user_id else False,
+            device.sudo().write({
+                'last_employee_id': employee.id,
                 'last_seen': fields.Datetime.now(),
             })
-
-            context = SqcKioskContextService.build(request.env, kiosk, employee)
             return self._response({
                 'ok': True,
-                'employee': self._employee_payload(employee, code=credential.code),
+                'employee': self._employee_payload(employee),
                 'context': context,
                 'locked': True,
                 'message': 'Đăng nhập thành công. Vui lòng quét RFID để bắt đầu.',
             })
+        except SqcKioskSessionConflict as exc:
+            return self._error_response(exc, 409)
         except Exception as exc:
             return self._error_response(exc, 401)
 
-    @http.route('/api/kcs-kiosk/logout/<string:device_uid>', type='http',
-                auth='public', methods=['POST'], csrf=False)
+    @http.route('/api/kcs-kiosk/logout/<string:device_uid>',
+                type='http', auth='public', methods=['POST'], csrf=False)
     def employee_logout(self, device_uid, **kwargs):
-        if request.session.get(self.SESSION_DEVICE) == device_uid:
-            for key in (
-                self.SESSION_DEVICE,
-                self.SESSION_EMPLOYEE,
-                self.SESSION_INSPECTION,
-                self.SESSION_RFID,
-            ):
-                request.session.pop(key, None)
+        device = self._get_device(device_uid)
+        if device and request.session.get(self.SESSION_DEVICE) == device.id:
+            session_id = request.session.get(self.SESSION_RECORD)
+            if session_id:
+                session = request.env['t4.sqc.kiosk.device.session'].sudo().browse(
+                    int(session_id)
+                ).exists()
+                if session.device_id == device:
+                    session.action_close('logout')
+            self._clear_kiosk_session()
         return self._response({'ok': True})
 
-    @http.route('/api/kcs-kiosk/rfid/scan/<string:device_uid>', type='http',
-                auth='public', methods=['POST'], csrf=False)
+    @http.route('/api/kcs-kiosk/rfid/scan/<string:device_uid>',
+                type='http', auth='public', methods=['POST'], csrf=False)
     def rfid_scan(self, device_uid, **kwargs):
-        """Get one real EPC from the physical UHF RFID Gateway.
+        """Lấy một EPC thật từ UHF RFID Gateway vật lý.
 
-        The existing /rfid endpoint remains the business operation that turns
-        the scanned EPC into stock.lot -> product -> KCS inspection.
+        Route /rfid vẫn là thao tác nghiệp vụ biến EPC đã quét thành
+        stock.lot -> product -> lượt KCS.
         """
         try:
-            kiosk = self._require_kiosk(device_uid)
-            employee = self._employee(device_uid)
-            if not employee:
-                raise UserError('Chưa đăng nhập nhân viên KCS.')
-
-            timeout = (self._body().get('timeout_seconds') or 8)
+            device = self._require_device(device_uid)
+            self._require_employee(device)
+            timeout = self._body().get('timeout_seconds') or 8
             scan = SqcRfidGatewayService.scan(
-                request.env, kiosk, timeout_seconds=timeout
+                request.env, device, timeout_seconds=timeout
             )
             return self._response({
                 'ok': True,
@@ -257,14 +371,12 @@ class SqcKioskController(http.Controller):
         except Exception as exc:
             return self._error_response(exc, where='RFID Gateway scan')
 
-    @http.route('/api/kcs-kiosk/rfid/<string:device_uid>', type='http',
-                auth='public', methods=['POST'], csrf=False)
+    @http.route('/api/kcs-kiosk/rfid/<string:device_uid>',
+                type='http', auth='public', methods=['POST'], csrf=False)
     def rfid(self, device_uid, **kwargs):
         try:
-            kiosk = self._require_kiosk(device_uid)
-            employee = self._employee(device_uid)
-            if not employee:
-                raise UserError('Chưa đăng nhập nhân viên KCS.')
+            device = self._require_device(device_uid)
+            employee = self._require_employee(device)
             body = self._body()
             rfid = (body.get('rfid') or body.get('tid') or '').strip()
             if not rfid:
@@ -273,10 +385,10 @@ class SqcKioskController(http.Controller):
             inspection_id = request.session.get(self.SESSION_INSPECTION)
             active_rfid = request.session.get(self.SESSION_RFID)
 
-            # RFID lần 1: tạo lượt KCS và lấy thời gian thực ngay tại thời điểm quét.
+            # RFID lần 1: tạo/mở inspection, nạp lỗi lần trước nếu có.
             if not inspection_id:
                 inspection, previous_result = SqcKioskContextService.start_inspection(
-                    request.env, kiosk, employee, rfid
+                    request.env, device, employee, rfid
                 )
                 request.session[self.SESSION_INSPECTION] = inspection.id
                 request.session[self.SESSION_RFID] = rfid
@@ -290,9 +402,8 @@ class SqcKioskController(http.Controller):
                         if previous_result else False
                     ),
                     'message': (
-                        'Đã quét RFID. Bắt đầu KCS.'
-                        if not previous_result
-                        else 'Đã quét RFID. Đã nạp các lỗi của đợt KCS trước để kiểm tra lại.'
+                        'Đã nạp các lỗi của đợt KCS trước để kiểm tra lại.'
+                        if previous_result else 'Đã quét RFID. Bắt đầu KCS.'
                     ),
                 })
 
@@ -302,11 +413,12 @@ class SqcKioskController(http.Controller):
 
             _, inspection = self._inspection(device_uid)
             now = fields.Datetime.now()
-            duration = max(0, int((now - inspection.date_start).total_seconds())) if inspection.date_start else 0
+            duration = (
+                max(0, int((now - inspection.date_start).total_seconds()))
+                if inspection.date_start else 0
+            )
             min_seconds = request.env['t4.sqc.config'].get_int('kcs_min_seconds')
-            confirmed = bool(body.get('confirm_short_duration'))
-
-            if duration < min_seconds and not confirmed:
+            if duration < min_seconds and not body.get('confirm_short_duration'):
                 return self._response({
                     'ok': True,
                     'mode': 'confirm_duration',
@@ -318,14 +430,16 @@ class SqcKioskController(http.Controller):
                     ),
                 })
 
-            # Chốt trực tiếp bằng thời gian thực của lần quét RFID thứ 2.
-            inspection.action_finish_kiosk(
-                employee_user_id=employee.user_id.id if employee.user_id else False,
-                finished_at=now,
-            )
-            result = SqcKioskContextService.save_result(
-                request.env, inspection, employee
-            )
+            # Chốt bằng thời điểm quét RFID lần 2; các ô chưa tick được tính PASS.
+            # Savepoint: lưu Result lỗi thì Inspection không bị kẹt ở 'done'.
+            with request.env.cr.savepoint():
+                inspection.action_finish_kiosk(
+                    employee_user_id=employee.employee_id.user_id.id or False,
+                    finished_at=now,
+                )
+                result = SqcKioskContextService.save_result(
+                    request.env, inspection, employee
+                )
 
             request.session.pop(self.SESSION_INSPECTION, None)
             request.session.pop(self.SESSION_RFID, None)
@@ -339,15 +453,14 @@ class SqcKioskController(http.Controller):
                 'message': 'Đã lưu record KCS thành công.',
             })
         except Exception as exc:
-            return self._error_response(exc)
+            return self._error_response(exc, where='RFID')
 
     @http.route('/api/kcs-kiosk/check/<int:check_id>', type='http',
                 auth='public', methods=['POST'], csrf=False)
     def answer_check(self, check_id, **kwargs):
         try:
             body = self._body()
-            kiosk_uuid = body.get('kiosk_uuid') or request.session.get(self.SESSION_DEVICE)
-            employee, inspection = self._inspection(kiosk_uuid)
+            employee, inspection = self._inspection(body.get('kiosk_uuid'))
             check = request.env['t4.sqc.inspection.check'].sudo().browse(check_id).exists()
             if not check or check.inspection_id.id != inspection.id:
                 raise UserError('Dòng kiểm tra không thuộc lượt KCS hiện tại.')
@@ -359,7 +472,7 @@ class SqcKioskController(http.Controller):
                 location=(body.get('location') or '').strip(),
                 note=(body.get('note') or '').strip(),
                 image=body.get('image'),
-                employee_user_id=employee.user_id.id if employee.user_id else False,
+                employee_user_id=employee.employee_id.user_id.id or False,
                 location_points=body.get('location_points') or [],
             )
             return self._response({
@@ -374,8 +487,7 @@ class SqcKioskController(http.Controller):
     def complete_repair(self, inspection_id, **kwargs):
         try:
             body = self._body()
-            kiosk_uuid = body.get('kiosk_uuid') or request.session.get(self.SESSION_DEVICE)
-            employee, inspection = self._inspection(kiosk_uuid)
+            employee, inspection = self._inspection()
             if inspection.id != inspection_id:
                 raise UserError('Lượt KCS không thuộc phiên hiện tại.')
 
@@ -394,7 +506,7 @@ class SqcKioskController(http.Controller):
 
             task.write({
                 'state': 'done',
-                'employee_id': employee.id,
+                'employee_id': employee.employee_id.id,
                 'note': (body.get('note') or '').strip() or task.note,
             })
             current.action_finish_repair()
@@ -413,9 +525,7 @@ class SqcKioskController(http.Controller):
                 auth='public', methods=['POST'], csrf=False)
     def finish(self, inspection_id, **kwargs):
         try:
-            body = self._body()
-            kiosk_uuid = body.get('kiosk_uuid') or request.session.get(self.SESSION_DEVICE)
-            _, inspection = self._inspection(kiosk_uuid)
+            _, inspection = self._inspection()
             if inspection.id != inspection_id:
                 raise UserError('Lượt KCS không thuộc phiên hiện tại.')
             current = inspection.current_phase_id
@@ -426,11 +536,7 @@ class SqcKioskController(http.Controller):
                     'message': 'Lượt KCS đã hoàn tất. Vui lòng quét RFID lần nữa để lưu.',
                 })
             current.action_finish_check(
-                employee_user_id=(
-                    inspection.employee_id.user_id.id
-                    if inspection.employee_id and inspection.employee_id.user_id
-                    else False
-                )
+                employee_user_id=inspection.inspector_id.id or False,
             )
             return self._response({
                 'ok': True,
@@ -438,39 +544,22 @@ class SqcKioskController(http.Controller):
                 'message': 'Đã hoàn tất công đoạn hiện tại.',
             })
         except Exception as exc:
-            return self._error_response(exc, where='RFID scan')
+            return self._error_response(exc)
 
-    @http.route('/api/kcs-kiosk/state/<string:device_uid>', type='http',
-                auth='public', methods=['GET'], csrf=False)
+    @http.route('/api/kcs-kiosk/state/<string:device_uid>',
+                type='http', auth='public', methods=['GET'], csrf=False)
     def state(self, device_uid, **kwargs):
         try:
-            kiosk = self._require_kiosk(device_uid)
-            employee = self._employee(device_uid)
-            if not employee:
-                raise UserError('Chưa đăng nhập nhân viên KCS.')
-
-            inspection_id = request.session.get(self.SESSION_INSPECTION)
-            if not inspection_id:
+            device = self._require_device(device_uid)
+            employee = self._require_employee(device)
+            inspection = self._active_inspection()
+            if not inspection:
                 return self._response({
                     'ok': True,
                     'employee': self._employee_payload(employee),
                     'inspection': False,
                     'locked': True,
                 })
-
-            inspection = request.env['t4.sqc.inspection'].sudo().browse(
-                int(inspection_id)
-            ).exists()
-            if not inspection or inspection.state != 'in_progress':
-                request.session[self.SESSION_INSPECTION] = False
-                request.session[self.SESSION_RFID] = False
-                return self._response({
-                    'ok': True,
-                    'employee': self._employee_payload(employee),
-                    'inspection': False,
-                    'locked': True,
-                })
-
             return self._response({
                 'ok': True,
                 'employee': self._employee_payload(employee),
@@ -480,36 +569,34 @@ class SqcKioskController(http.Controller):
         except Exception as exc:
             return self._error_response(exc, 401)
 
-    @http.route('/api/kcs-kiosk/document-image/<string:device_uid>', type='http',
-                auth='public', methods=['GET'], csrf=False)
+    @http.route('/api/kcs-kiosk/document-image/<string:device_uid>',
+                type='http', auth='public', methods=['GET'], csrf=False)
     def document_image(self, device_uid, **kwargs):
         """
         Hình ảnh sản phẩm của Tài liệu KCS, làm canvas đánh dấu vị trí lỗi.
 
-        Phục vụ bằng sudo cho đúng kiosk đã đăng nhập nhân viên, vì user
+        Phục vụ bằng sudo cho đúng kiosk đã có người đăng nhập, vì user
         "public" của trang kiosk không đọc được t4.sqc.document.
         """
         try:
-            kiosk = self._require_kiosk(device_uid)
-            if not self._employee(device_uid):
+            device = self._require_device(device_uid)
+            if not self._employee(device):
                 return request.not_found()
-            document = False
+            document = request.env['t4.sqc.document']
             inspection_id = request.session.get(self.SESSION_INSPECTION)
             if inspection_id:
                 inspection = request.env['t4.sqc.inspection'].sudo().browse(
                     int(inspection_id)
                 ).exists()
-                if inspection and inspection.state == 'in_progress' and inspection.document_id:
+                if inspection.state == 'in_progress':
                     document = inspection.document_id
-
             if not document:
-                plan = kiosk._find_plan()
-                document = kiosk._resolve_document(plan)
+                document = device._resolve_document(device._find_plan())
 
             side = (kwargs.get('side') or 'front').strip().lower()
             if side not in ('front', 'back'):
                 side = 'front'
-            record, field_name = kiosk._get_document_image_source(document, side)
+            record, field_name = device._get_document_image_source(document, side)
             if not record:
                 return request.not_found()
             data = base64.b64decode(record[field_name])
@@ -520,15 +607,14 @@ class SqcKioskController(http.Controller):
         except Exception:
             return request.not_found()
 
-    # Các API Repair/History cũ được giữ lại để không phá luồng phụ hiện có.
-    @http.route('/api/kcs-kiosk/history/<string:device_uid>', type='http',
-                auth='public', methods=['GET'], csrf=False)
+    @http.route('/api/kcs-kiosk/history/<string:device_uid>',
+                type='http', auth='public', methods=['GET'], csrf=False)
     def history(self, device_uid, **kwargs):
         try:
-            kiosk = self._require_kiosk(device_uid)
-            self._employee(device_uid) or (_ for _ in ()).throw(UserError('Chưa đăng nhập nhân viên KCS.'))
+            device = self._require_device(device_uid)
+            self._require_employee(device)
             return self._response(SqcKioskContextService.history(
-                request.env, kiosk, kwargs.get('q', ''),
+                request.env, device, kwargs.get('q', ''),
             ))
         except Exception as exc:
             return self._error_response(exc, 401)

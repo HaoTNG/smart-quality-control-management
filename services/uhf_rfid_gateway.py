@@ -1,9 +1,11 @@
 """Client REST cho UHF RFID Virtual Device Hardware Gateway.
 
-Gateway là một service FastAPI độc lập (thật hoặc mock). Odoo kiosk gọi service
-này ở server-side để tránh phụ thuộc CORS và để browser không phải biết endpoint
-nội bộ của gateway. WebSocket streaming được browser mở trực tiếp tới gateway;
-REST vẫn được proxy qua các controller của module.
+Gateway là một service FastAPI độc lập (thật hoặc mock). Kiosk gọi REST qua
+controller của module (server-side) để tránh CORS và không lộ endpoint nội bộ;
+riêng WebSocket ``/ws/tags`` được trình duyệt mở trực tiếp tới gateway.
+
+Chỉ các thao tác kiosk cần khi quét thẻ được hỗ trợ ở đây. Ghi EPC/User,
+webmin connect và đổi công suất không mở qua route public của kiosk.
 """
 import json
 import logging
@@ -16,26 +18,36 @@ _logger = logging.getLogger(__name__)
 
 
 class UHFReaderGateway:
-    DEFAULT_URL = 'http://192.168.1.151:8091'
     TIMEOUT = 5
 
     @classmethod
     def base_url(cls, kiosk):
-        url = (kiosk.rfid_gateway_url or cls.DEFAULT_URL).strip().rstrip('/')
-        if not url:
-            raise UserError('Chưa cấu hình URL RFID Gateway cho Kiosk.')
-        return url
+        """URL gateway của thiết bị, rỗng nếu chưa cấu hình."""
+        return (kiosk.rfid_gateway_url or '').strip().rstrip('/')
 
     @classmethod
     def ws_url(cls, kiosk):
         url = cls.base_url(kiosk)
         if url.startswith('https://'):
             return 'wss://' + url[len('https://'):] + '/ws/tags'
-        return 'ws://' + url[len('http://'):] + '/ws/tags'
+        if url.startswith('http://'):
+            return 'ws://' + url[len('http://'):] + '/ws/tags'
+        return ''
 
     @classmethod
-    def _request(cls, kiosk, path, method='GET', payload=None, timeout=None):
-        url = cls.base_url(kiosk) + '/' + path.lstrip('/')
+    def client_config(cls, kiosk):
+        """Cấu hình gửi xuống trình duyệt trong context kiosk."""
+        return {
+            'rfid_gateway_enabled': bool(cls.base_url(kiosk)),
+            'rfid_gateway_ws_url': cls.ws_url(kiosk),
+        }
+
+    @classmethod
+    def _request(cls, kiosk, path, method='GET', payload=None):
+        base = cls.base_url(kiosk)
+        if not base:
+            raise UserError('Chưa cấu hình URL RFID Gateway cho Kiosk.')
+        url = base + '/' + path.lstrip('/')
         data = None
         headers = {'Accept': 'application/json'}
         if payload is not None:
@@ -43,9 +55,8 @@ class UHFReaderGateway:
             headers['Content-Type'] = 'application/json'
         req = Request(url, data=data, headers=headers, method=method.upper())
         try:
-            with urlopen(req, timeout=timeout or cls.TIMEOUT) as response:
-                raw = response.read() or b'{}'
-                text = raw.decode('utf-8', errors='replace')
+            with urlopen(req, timeout=cls.TIMEOUT) as response:
+                text = (response.read() or b'{}').decode('utf-8', errors='replace')
                 try:
                     return json.loads(text)
                 except json.JSONDecodeError:
@@ -56,11 +67,11 @@ class UHFReaderGateway:
             raise UserError('RFID Gateway trả HTTP %s: %s' % (exc.code, body[:300]))
         except (URLError, TimeoutError, OSError) as exc:
             _logger.warning('RFID Gateway unavailable %s: %s', url, exc)
-            raise UserError('Không kết nối được RFID Gateway tại %s.' % cls.base_url(kiosk))
+            raise UserError('Không kết nối được RFID Gateway tại %s.' % base)
 
     @classmethod
     def status(cls, kiosk):
-        return cls._request(kiosk, '/api/status', 'GET')
+        return cls._request(kiosk, '/api/status')
 
     @classmethod
     def set_mode(cls, kiosk, mode):
@@ -82,7 +93,7 @@ class UHFReaderGateway:
 
     @classmethod
     def read_memory(cls, kiosk, bank, words=6, word_pointer=None):
-        if bank not in ('tid', 'epc', 'user', 'reserved'):
+        if bank not in ('tid', 'epc', 'user'):
             raise UserError('Memory Bank không hợp lệ.')
         payload = {'words': int(words or 6)}
         if word_pointer is not None:
@@ -90,30 +101,8 @@ class UHFReaderGateway:
         return cls._request(kiosk, '/api/read/%s' % bank, 'POST', payload)
 
     @classmethod
-    def write_memory(cls, kiosk, bank, hex_data, word_pointer=None, access_password='00000000'):
-        if bank not in ('epc', 'user'):
-            raise UserError('Gateway chỉ hỗ trợ ghi EPC hoặc User.')
-        if not hex_data:
-            raise UserError('hex_data là bắt buộc khi ghi RFID.')
-        payload = {'hex_data': str(hex_data).strip(), 'access_password': access_password or '00000000'}
-        if word_pointer is not None:
-            payload['word_pointer'] = int(word_pointer)
-        return cls._request(kiosk, '/api/write/%s' % bank, 'POST', payload)
-
-    @classmethod
-    def webmin_connect(cls, kiosk, whitelist):
-        return cls._request(kiosk, '/api/webmin/connect', 'POST', {'whitelist': whitelist or []})
-
-    @classmethod
-    def set_power(cls, kiosk, dbm):
-        dbm = int(dbm)
-        if not 0 <= dbm <= 30:
-            raise UserError('Công suất RFID phải nằm trong khoảng 0..30 dBm.')
-        return cls._request(kiosk, '/api/webmin/power/%s' % dbm, 'POST')
-
-    @classmethod
     def normalize_tag(cls, payload):
-        """Lấy EPC/TID/serial từ các dạng JSON mock thường gặp."""
+        """Lấy EPC/TID/serial từ các dạng JSON gateway/mock thường trả về."""
         if isinstance(payload, str):
             return payload.strip()
         if not isinstance(payload, dict):

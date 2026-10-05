@@ -7,6 +7,12 @@
         form.dataset.bound = '1';
         const message = document.querySelector('#sqc_terminal_connect_message');
         const button = form.querySelector('button');
+        const input = form.elements.enrollment_code;
+        input.addEventListener('input', () => {
+            const caret = input.selectionStart;
+            input.value = input.value.toUpperCase();
+            input.setSelectionRange(caret, caret);
+        });
 
         form.addEventListener('submit', async (event) => {
             event.preventDefault();
@@ -38,13 +44,14 @@
         if (button) button.addEventListener('click', () => window.location.reload());
     }
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', () => {
-            bindEnrollmentForm();
-            bindReload();
-        }, {once: true});
-    } else {
+    function init() {
         bindEnrollmentForm();
         bindReload();
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init, {once: true});
+    } else {
+        init();
     }
 }());
