@@ -9,7 +9,7 @@
                   decoration-warning="operational_status == 'in_stock'"
                   decoration-bf="operational_status == 'in_stock'"
                   decoration-muted="operational_status in ('retired', 'disabled')">
-                <field name="category_id" string="Danh mục"/>
+                <field name="category_id" string="Loại terminal"/>
                 <field name="factory_id" string="Xưởng" options="{'no_create': True}"/>
                 <field name="line_id" string="Chuyền" options="{'no_create': True}"/>
                 <field name="name" string="Thiết bị"/>
@@ -88,7 +88,6 @@
                 <filter name="op_in_use" string="Đang sử dụng" domain="[('operational_status', '=', 'in_use')]"/>
                 <filter name="op_maintenance" string="Bảo trì" domain="[('operational_status', '=', 'maintenance')]"/>
                 <filter name="op_broken" string="Hỏng" domain="[('operational_status', '=', 'broken')]"/>
-                <filter name="op_retired" string="Ngừng hoạt động" domain="[('operational_status', '=', 'retired')]"/>
                 <filter name="op_disabled" string="Vô hiệu hóa" domain="[('operational_status', '=', 'disabled')]"/>
                 <separator/>
                 <filter name="conn_online" string="Online" domain="[('connection_status', '=', 'online')]"/>
@@ -154,15 +153,16 @@
         <field name="arch" type="xml">
             <form string="Thiết bị Kiosk">
                 <header>
-                    <button name="action_mark_ready" type="object" string="Xác nhận đã cấu hình" class="btn-primary" invisible="pairing_state != 'unconfigured'"/>
+                    <button name="action_mark_ready" type="object" string="Xác nhận đã cấu hình" class="btn-primary" invisible="pairing_state != 'unconfigured' or status == 'retired'"/>
                     <button name="action_mark_unconfigured" type="object" string="Đưa về chờ cấu hình" invisible="pairing_state != 'ready'"/>
                     <button name="action_disable_terminal" type="object" string="Vô hiệu hóa terminal" class="btn-danger" invisible="pairing_state != 'ready'" confirm="Bạn có chắc chắn muốn vô hiệu hóa terminal này?"/>
                     <button name="action_enable_terminal" type="object" string="Kích hoạt terminal" invisible="pairing_state != 'disabled'"/>
                     <button name="action_force_logout" type="object" string="Buộc đăng xuất" invisible="not current_session_id" confirm="Đăng xuất người đang sử dụng thiết bị này?"/>
-                    <button name="action_put_in_use" type="object" string="Bàn giao / Đưa vào sử dụng" class="btn-primary" invisible="pairing_state != 'ready' or status == 'in_use'"/>
+                    <button name="action_put_in_use" type="object" string="Đưa vào sử dụng" class="btn-primary" invisible="pairing_state != 'ready' or status == 'in_use'"/>
                     <button name="action_set_maintenance" type="object" string="Chuyển sang Bảo trì" invisible="pairing_state == 'unconfigured' or status == 'maintenance'"/>
                     <button name="action_set_broken" type="object" string="Đánh dấu Hỏng" invisible="pairing_state == 'unconfigured' or status == 'broken'"/>
                     <button name="action_return_to_stock" type="object" string="Trả về Tồn kho" invisible="pairing_state == 'unconfigured' or status == 'in_stock'" confirm="Đưa máy về kho? Setup (Xưởng/Chuyền, gateway) được giữ nguyên để lấy ra dùng lại ngay."/>
+                    <button name="action_open_retire_wizard" type="object" string="Ngừng hoạt động / Thanh lý" class="btn-outline-danger" invisible="status == 'retired' or not id"/>
                 </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
@@ -171,10 +171,16 @@
                         </button>
                     </div>
                     <widget name="web_ribbon" text="Archived" bg_color="text-bg-danger" invisible="active"/>
+                    <widget name="web_ribbon" text="Thanh lý" bg_color="text-bg-secondary" invisible="not active or status != 'retired'"/>
+                    <div class="alert alert-secondary" role="alert" invisible="status != 'retired'">
+                        Thiết bị đã ngừng hoạt động / thanh lý: cookie terminal và UUID cũ đã bị thu hồi,
+                        máy kiosk về màn hình Kết nối terminal. Xưởng / Chuyền cũ xem ở nút Lịch sử.
+                        Lưu trữ thiết bị để trả suất của danh mục.
+                    </div>
                     <div class="oe_title">
                         <label for="name" string="Tên thiết bị"/>
                         <h1><field name="name" placeholder="Tablet KCS Line 01"
-                                   readonly="pairing_state != 'unconfigured'"/></h1>
+                                   readonly="pairing_state != 'unconfigured' or status == 'retired'"/></h1>
                     </div>
                     <group>
                         <group string="Trạng thái">
@@ -189,6 +195,7 @@
                                    decoration-danger="connection_status == 'offline'"
                                    decoration-muted="connection_status == 'unknown'"/>
                             <field name="last_seen"/>
+                            <field name="retired_at" invisible="not retired_at"/>
                             <field name="current_employee_id" invisible="not current_employee_id"/>
                             <field name="current_login_at" invisible="not current_employee_id"/>
                         </group>
@@ -199,11 +206,11 @@
                             <field name="terminal_type"
                                    readonly="id or pairing_state != 'unconfigured'"/>
                             <field name="factory_id" options="{'no_create': True}"
-                                   readonly="pairing_state != 'unconfigured'"/>
+                                   readonly="pairing_state != 'unconfigured' or status == 'retired'"/>
                             <field name="line_id" options="{'no_create': True}"
-                                   readonly="pairing_state != 'unconfigured'"/>
+                                   readonly="pairing_state != 'unconfigured' or status == 'retired'"/>
                             <field name="location"
-                                   readonly="pairing_state != 'unconfigured'"/>
+                                   readonly="pairing_state != 'unconfigured' or status == 'retired'"/>
                         </group>
                     </group>
                     <group>
@@ -215,9 +222,9 @@
                         </group>
                         <group string="Kết nối">
                             <field name="backend_url"
-                                   readonly="pairing_state != 'unconfigured'"/>
+                                   readonly="pairing_state != 'unconfigured' or status == 'retired'"/>
                             <field name="rfid_gateway_url" placeholder="http://127.0.0.1:8090"
-                                   readonly="pairing_state != 'unconfigured'"/>
+                                   readonly="pairing_state != 'unconfigured' or status == 'retired'"/>
                             <field name="paired_at"/>
                         </group>
                     </group>
@@ -233,6 +240,8 @@
         <field name="res_model">t4.sqc.kiosk.device</field>
         <field name="view_mode">list,kanban,form</field>
         <field name="search_view_id" ref="view_t4_sqc_kiosk_device_search"/>
+        <!-- Máy thanh lý nằm ở menu riêng (action_t4_sqc_kiosk_device_retired) -->
+        <field name="domain">[('status', '!=', 'retired')]</field>
         <!-- Ghi rõ rỗng: bản 1.16.0 từng gộp nhóm mặc định, xóa thẻ thì DB vẫn giữ giá trị cũ -->
         <field name="context">{}</field>
         <field name="help" type="html">
@@ -261,7 +270,7 @@
         <field name="res_model">t4.sqc.kiosk.device</field>
         <field name="view_mode">list,kanban,form</field>
         <field name="search_view_id" ref="view_t4_sqc_kiosk_device_search"/>
-        <field name="domain">[('connection_status', '=', 'online')]</field>
+        <field name="domain">[('connection_status', '=', 'online'), ('status', '!=', 'retired')]</field>
         <field name="context">{'create': False}</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Không có máy nào đang online</p>
@@ -273,7 +282,7 @@
         <field name="res_model">t4.sqc.kiosk.device</field>
         <field name="view_mode">list,kanban,form</field>
         <field name="search_view_id" ref="view_t4_sqc_kiosk_device_search"/>
-        <field name="domain">[('connection_status', '=', 'offline')]</field>
+        <field name="domain">[('connection_status', '=', 'offline'), ('status', '!=', 'retired')]</field>
         <field name="context">{'create': False}</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Không có máy nào mất kết nối</p>
@@ -286,7 +295,7 @@
         <field name="res_model">t4.sqc.kiosk.device</field>
         <field name="view_mode">list,kanban,form</field>
         <field name="search_view_id" ref="view_t4_sqc_kiosk_device_search"/>
-        <field name="domain">[('connection_status', '=', 'warning')]</field>
+        <field name="domain">[('connection_status', '=', 'warning'), ('status', '!=', 'retired')]</field>
         <field name="context">{'create': False}</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Không có máy nào đang cảnh báo</p>
@@ -294,13 +303,62 @@
         </field>
     </record>
 
-    <record id="action_server_t4_sqc_kiosk_device_retire" model="ir.actions.server">
-        <field name="name">Thanh lý / Ngừng hoạt động</field>
-        <field name="model_id" ref="model_t4_sqc_kiosk_device"/>
-        <field name="binding_model_id" ref="model_t4_sqc_kiosk_device"/>
-        <field name="binding_view_types">form</field>
-        <field name="group_ids" eval="[(4, ref('group_t4_sqc_kcs_manager'))]"/>
-        <field name="state">code</field>
-        <field name="code">action = env['t4.sqc.kiosk.device.retire.wizard'].create({'device_id': record.id}).action_open()</field>
+    <!-- Ngừng hoạt động / Thanh lý: menu riêng, gồm cả máy đã lưu trữ. -->
+    <record id="view_t4_sqc_kiosk_device_retired_list" model="ir.ui.view">
+        <field name="name">t4.sqc.kiosk.device.retired.list</field>
+        <field name="model">t4.sqc.kiosk.device</field>
+        <field name="priority">30</field>
+        <field name="arch" type="xml">
+            <list string="Thiết bị ngừng hoạt động / thanh lý" create="0"
+                  default_order="retired_at desc, id desc" decoration-muted="not active">
+                <field name="category_id" string="Danh mục"/>
+                <field name="name" string="Thiết bị"/>
+                <field name="retired_at"/>
+                <field name="paired_at" string="Đăng ký lúc" optional="show"/>
+                <field name="last_employee_id" optional="show"/>
+                <field name="device_uid" string="UUID mới (chưa gán máy)" optional="hide"/>
+                <field name="active" string="Còn chiếm suất" widget="boolean" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_t4_sqc_kiosk_device_search_retired" model="ir.ui.view">
+        <field name="name">t4.sqc.kiosk.device.search.retired</field>
+        <field name="model">t4.sqc.kiosk.device</field>
+        <field name="priority">30</field>
+        <field name="arch" type="xml">
+            <search string="Thiết bị ngừng hoạt động / thanh lý">
+                <field name="name" filter_domain="['|', ('name', 'ilike', self), ('device_uid', 'ilike', self)]"/>
+                <field name="category_id"/>
+                <filter name="occupying" string="Còn chiếm suất" domain="[('active', '=', True)]"/>
+                <filter name="archived" string="Đã lưu trữ" domain="[('active', '=', False)]"/>
+                <separator/>
+                <filter name="filter_retired_at" string="Ngày thanh lý" date="retired_at"/>
+                <group>
+                    <filter name="group_category" string="Danh mục" context="{'group_by': 'category_id'}"/>
+                    <filter name="group_retired_at" string="Tháng thanh lý" context="{'group_by': 'retired_at:month'}"/>
+                </group>
+                <searchpanel view_types="list">
+                    <field name="category_id" string="Danh mục" icon="fa-tablet" enable_counters="1"/>
+                </searchpanel>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_t4_sqc_kiosk_device_retired" model="ir.actions.act_window">
+        <field name="name">Ngừng hoạt động / Thanh lý</field>
+        <field name="res_model">t4.sqc.kiosk.device</field>
+        <field name="view_mode">list,form</field>
+        <field name="view_ids" eval="[(5, 0, 0),
+            (0, 0, {'view_mode': 'list', 'view_id': ref('view_t4_sqc_kiosk_device_retired_list')}),
+            (0, 0, {'view_mode': 'form', 'view_id': ref('view_t4_sqc_kiosk_device_form')})]"/>
+        <field name="search_view_id" ref="view_t4_sqc_kiosk_device_search_retired"/>
+        <field name="domain">[('status', '=', 'retired')]</field>
+        <field name="context">{'active_test': False, 'create': False}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Chưa có thiết bị nào ngừng hoạt động / thanh lý</p>
+            <p>Mở thiết bị và bấm "Ngừng hoạt động / Thanh lý": cookie terminal và UUID bị thu hồi,
+               máy kiosk quay về màn hình Kết nối terminal như máy chưa đăng ký.</p>
+        </field>
     </record>
 </odoo>

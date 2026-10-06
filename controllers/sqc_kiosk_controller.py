@@ -15,12 +15,55 @@ from ..services.terminal_service import SqcKioskTerminalService
 _logger = logging.getLogger(__name__)
 
 
+def _device_status(device):
+    if device.pairing_state == 'disabled':
+        return 'disabled', 'Vô hiệu hóa'
+    return device.status, dict(device._fields['status'].selection).get(
+        device.status, device.status,
+    )
+
+
+def _availability_payload(device):
+    """Trạng thái + lý do chặn (màn hình chặn trên kiosk) gửi cho JS."""
+    status, status_label = _device_status(device)
+    block = device._kiosk_block()
+    return {
+        'available': not block,
+        'status': status,
+        'status_label': status_label,
+        'block_code': block['code'] if block else False,
+        'block_title': block['title'] if block else False,
+        'block_message': block['message'] if block else False,
+    }
+
+
+def _no_store(response):
+    """Trang kiosk luôn lấy mới từ server: máy bật lại / khôi phục tab không
+    được hiện bản cache cũ khi thiết bị đã bị chặn."""
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
 class SqcKioskSessionExpired(UserError):
     """Phiên đăng nhập kiosk không còn hợp lệ (hết hạn, bị thay, bị buộc đăng xuất)."""
 
 
 class SqcKioskDeviceMismatch(UserError):
     """Không có cookie terminal hợp lệ cho UUID trên URL."""
+
+
+class SqcKioskDeviceUnavailable(UserError):
+    """Thiết bị không ở trạng thái cho phép chạy kiosk."""
+
+    def __init__(self, device):
+        self.payload = _availability_payload(device)
+        self.status = self.payload['status']
+        self.status_label = self.payload['status_label']
+        super().__init__(
+            '%s. %s' % (self.payload['block_title'], self.payload['block_message'])
+            if self.payload['block_code'] else
+            'Terminal đang ở trạng thái "%s".' % self.status_label
+        )
 
 
 class SqcKioskController(http.Controller):
@@ -55,16 +98,15 @@ class SqcKioskController(http.Controller):
             return device.browse()
         return device
 
-    def _require_device(self, device_uid, allow_disabled=False):
+    def _require_device(self, device_uid, allow_unavailable=False):
         device = self._get_device(device_uid)
         if not device:
             raise SqcKioskDeviceMismatch(
                 'Kiosk chưa được đăng ký trên trình duyệt này. '
                 'Vui lòng kết nối tại /sqc-kiosk/connect.'
             )
-        # Vô hiệu hóa giữ nguyên cookie terminal nên phải chặn ở đây.
-        if device.pairing_state == 'disabled' and not allow_disabled:
-            raise UserError('Kiosk đang bị vô hiệu hóa. Vui lòng liên hệ quản trị viên.')
+        if not allow_unavailable and device._kiosk_block():
+            raise SqcKioskDeviceUnavailable(device)
         return device
 
     def _clear_kiosk_session(self):
@@ -200,43 +242,69 @@ class SqcKioskController(http.Controller):
                 {'ok': False, 'error': str(exc), 'code': 'terminal_required'},
                 status=401,
             )
+        if isinstance(exc, SqcKioskDeviceUnavailable):
+            return cls._response(dict(
+                exc.payload, ok=False, error=str(exc), code='device_unavailable',
+            ), status=403)
         return cls._response({'ok': False, 'error': str(exc)}, status=status)
 
-    def _render_disabled(self):
+    def _render_unavailable(self, device, block):
         self._clear_kiosk_session()
-        return request.render('t4_sqc_kios.kiosk_terminal_page', {
-            'terminal': False, 'mode': 'disabled',
-        })
+        _, status_label = _device_status(device)
+        return SqcKioskTerminalService.renew_cookie(_no_store(request.render('t4_sqc_kios.kiosk_terminal_page', {
+            'terminal': False,
+            'mode': 'unavailable',
+            'device_uid': device.device_uid,
+            'device_name': device.name,
+            'device_place': ' › '.join(filter(None, [
+                device.factory_id.display_name, device.line_id.display_name,
+            ])),
+            'status_label': status_label,
+            'block': block,
+        })), device)
+
+    @staticmethod
+    def _redirect_connect():
+        # Cookie không còn hợp lệ (thanh lý / lưu trữ / cấp lại cho trình duyệt
+        # khác): xóa luôn để trình duyệt về hẳn trạng thái máy chưa đăng ký.
+        response = request.redirect('/sqc-kiosk/connect')
+        return SqcKioskTerminalService.clear_stale_cookie(response)
 
     @http.route('/sqc-kiosk', type='http', auth='public', website=True, sitemap=False)
     def open_kiosk(self, **kwargs):
         device = self._get_device()
         if not device:
-            return request.redirect('/sqc-kiosk/connect')
-        if device.pairing_state == 'disabled':
-            return self._render_disabled()
-        return request.redirect('/kcs-kiosk/%s' % device.device_uid)
+            return self._redirect_connect()
+        block = device._kiosk_block()
+        if block:
+            return self._render_unavailable(device, block)
+        return SqcKioskTerminalService.renew_cookie(
+            request.redirect('/kcs-kiosk/%s' % device.device_uid), device,
+        )
 
     @http.route('/kcs-kiosk/<string:device_uid>', type='http', auth='public',
                 website=True, sitemap=False)
     def render_kiosk(self, device_uid, **kwargs):
         device = self._get_device()
         if not device:
-            return request.redirect('/sqc-kiosk/connect')
+            return self._redirect_connect()
         if device.device_uid != device_uid:
             return request.redirect('/kcs-kiosk/%s' % device.device_uid)
-        if device.pairing_state == 'disabled':
-            return self._render_disabled()
-        return request.render('t4_sqc_kios.kcs_kiosk_page', {
+        block = device._kiosk_block()
+        if block:
+            return self._render_unavailable(device, block)
+        return SqcKioskTerminalService.renew_cookie(_no_store(request.render('t4_sqc_kios.kcs_kiosk_page', {
             'kiosk': device,
-        })
+        })), device)
 
     @http.route('/api/kcs-kiosk/context/<string:device_uid>',
                 type='http', auth='public', methods=['GET'], csrf=False)
     def get_kiosk_context(self, device_uid, **kwargs):
         try:
-            device = self._require_device(device_uid, allow_disabled=True)
-            employee = self._employee(device) if device.pairing_state != 'disabled' else None
+            device = self._require_device(device_uid, allow_unavailable=True)
+            available = device.pairing_state != 'disabled' and device.status == 'in_use'
+            status, status_label = _device_status(device)
+            employee = self._employee(device) if available else None
             if not employee:
                 return self._response({
                     'ok': True,
@@ -244,6 +312,9 @@ class SqcKioskController(http.Controller):
                     'uuid': device.device_uid,
                     'setup_state': 'connected',
                     'pairing_state': device.pairing_state,
+                    'available': available,
+                    'status': status,
+                    'status_label': status_label,
                 })
             return self._response({
                 'ok': True,
@@ -251,6 +322,9 @@ class SqcKioskController(http.Controller):
                 'locked': not self._active_inspection(),
                 'employee': self._employee_payload(employee),
                 'context': SqcKioskContextService.build(request.env, device, employee),
+                'available': available,
+                'status': status,
+                'status_label': status_label,
             })
         except Exception as exc:
             return self._error_response(exc, 404)
@@ -261,7 +335,7 @@ class SqcKioskController(http.Controller):
         """Giữ cho client theo hợp đồng cũ. Terminal đã đăng ký bằng mã nên
         không còn bước thiết lập backend_url/auth_code: body bị bỏ qua."""
         try:
-            device = self._require_device(device_uid, allow_disabled=True)
+            device = self._require_device(device_uid)
             return self._response({
                 'ok': True,
                 'setup_state': 'connected',
@@ -273,16 +347,22 @@ class SqcKioskController(http.Controller):
     @http.route('/api/kcs-kiosk/heartbeat/<string:device_uid>',
                 type='http', auth='public', methods=['POST'], csrf=False)
     def heartbeat(self, device_uid, **kwargs):
-        """Heartbeat chỉ ghi nhận hoạt động khi có phiên nhân viên hợp lệ."""
+        """Heartbeat chỉ ghi nhận hoạt động (last_seen) khi có phiên nhân viên
+        hợp lệ, nhưng luôn gia hạn cookie terminal để máy biết khi nào được dùng lại."""
         device = self._get_device(device_uid)
         if not device:
             return self._response({'ok': False, 'error': 'Kiosk chưa được đăng ký.'}, status=401)
-        employee = self._employee(device) if device.pairing_state != 'disabled' else None
-        return self._response({
+        available = device.pairing_state != 'disabled' and device.status == 'in_use'
+        employee = self._employee(device) if available else None
+        status, status_label = _device_status(device)
+        return SqcKioskTerminalService.renew_cookie(self._response({
             'ok': True,
             'authenticated': bool(employee),
             'pairing_state': device.pairing_state,
-        })
+            'available': available,
+            'status': status,
+            'status_label': status_label,
+        }), device)
 
     @http.route('/api/kcs-kiosk/login/<string:device_uid>',
                 type='http', auth='public', methods=['POST'], csrf=False)

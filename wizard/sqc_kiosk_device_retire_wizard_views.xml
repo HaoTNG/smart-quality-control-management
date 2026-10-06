@@ -6,14 +6,23 @@
         <field name="arch" type="xml">
             <form string="Thanh lý / Ngừng hoạt động">
                 <group>
-                    <field name="device_id" colspan="2"/>
+                    <field name="device_id"/>
+                    <field name="device_uid"/>
+                    <field name="factory_id" invisible="not factory_id"/>
+                    <field name="line_id" invisible="not line_id"/>
+                    <field name="reason" placeholder="VD: Hỏng màn hình, không sửa được"/>
                 </group>
                 <div class="alert alert-warning" role="alert">
                     <p><strong>Việc thanh lý sẽ:</strong></p>
                     <ul class="mb-0">
-                        <li>Kết thúc việc sử dụng thiết bị và đóng phiên kiosk đang mở.</li>
-                        <li>Thu hồi quyền terminal; cookie hiện tại sẽ không thể xác thực lại.</li>
-                        <li>Giữ UUID nội bộ và lịch sử thiết bị để tra cứu.</li>
+                        <li>Đóng phiên kiosk đang mở.</li>
+                        <li>Thu hồi cookie terminal <b>và UUID</b>: máy kiosk quay về màn hình
+                            <b>Kết nối terminal</b> như máy chưa đăng ký.</li>
+                        <li>Đưa thiết bị về <b>chưa setup</b>: xóa Nhà xưởng, Chuyền, Vị trí
+                            (vị trí cũ vẫn ghi trong Lịch sử thiết bị).</li>
+                        <li>Không hoàn tác được. Muốn dùng lại máy thì đăng ký bằng mã đăng ký mới.</li>
+                        <li>Thiết bị chuyển sang menu <b>Thiết bị › Ngừng hoạt động / Thanh lý</b>,
+                            vẫn chiếm suất của danh mục cho tới khi được lưu trữ.</li>
                     </ul>
                 </div>
                 <footer>

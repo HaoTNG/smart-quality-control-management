@@ -2,7 +2,8 @@
 <odoo>
     <!--
         Danh mục thiết bị nằm cùng nhóm Thiết bị; các trạng thái được lọc
-        trong Tất cả thiết bị / Trạng thái thiết bị.
+        trong Tất cả thiết bị / Trạng thái thiết bị. Máy thanh lý có menu riêng
+        (không hiện trong Tất cả thiết bị / Giám sát).
     -->
     <menuitem id="menu_t4_sqc_kios_root"
               name="Kiosk"
@@ -27,6 +28,12 @@
               action="action_t4_sqc_kiosk_device_status"
               sequence="20"
               groups="group_t4_sqc_kcs_manager"/>
+    <menuitem id="menu_t4_sqc_kiosk_device_retired"
+              name="Ngừng hoạt động / Thanh lý"
+              parent="menu_t4_sqc_kiosk_device_root"
+              action="action_t4_sqc_kiosk_device_retired"
+              sequence="25"
+              groups="group_t4_sqc_kcs_manager"/>
     <menuitem id="menu_t4_sqc_kiosk_category_root"
               name="Danh mục"
               parent="menu_t4_sqc_kiosk_device_root"
@@ -45,6 +52,12 @@
               parent="menu_t4_sqc_kiosk_enrollment_root"
               action="action_t4_sqc_kiosk_enrollment_code_history"
               sequence="10"
+              groups="group_t4_sqc_kcs_manager"/>
+    <menuitem id="menu_t4_sqc_kiosk_repair_request"
+              name="Yêu cầu cấp lại"
+              parent="menu_t4_sqc_kiosk_enrollment_root"
+              action="action_t4_sqc_kiosk_repair_request"
+              sequence="20"
               groups="group_t4_sqc_kcs_manager"/>
 
     <!-- Giám sát kết nối -->

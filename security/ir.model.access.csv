@@ -14,3 +14,4 @@ access_t4_sqc_kiosk_device_session_user,t4.sqc.kiosk.device.session.user,model_t
 access_t4_sqc_kiosk_device_session_manager,t4.sqc.kiosk.device.session.manager,model_t4_sqc_kiosk_device_session,t4_sqc_kios.group_t4_sqc_kcs_manager,1,1,1,1
 access_t4_sqc_employee_kcs_manager,t4.sqc.employee kcs kiosk manager,t4_sqc.model_t4_sqc_employee,t4_sqc_kios.group_t4_sqc_kcs_manager,1,1,1,1
 access_t4_sqc_kiosk_device_log_manager,t4.sqc.kiosk.device.log.manager,model_t4_sqc_kiosk_device_log,t4_sqc_kios.group_t4_sqc_kcs_manager,1,0,0,0
+access_t4_sqc_kiosk_repair_request_manager,t4.sqc.kiosk.repair.request.manager,model_t4_sqc_kiosk_repair_request,t4_sqc_kios.group_t4_sqc_kcs_manager,1,1,1,1

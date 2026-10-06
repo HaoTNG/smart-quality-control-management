@@ -12,6 +12,10 @@ class SqcKioskDeviceRetireWizard(models.TransientModel):
         required=True,
         readonly=True,
     )
+    device_uid = fields.Char(related='device_id.device_uid', string='UUID hiện tại')
+    factory_id = fields.Many2one(related='device_id.factory_id')
+    line_id = fields.Many2one(related='device_id.line_id')
+    reason = fields.Char(string='Lý do', help='Ghi vào Lịch sử thiết bị.')
 
     def action_open(self):
         self.ensure_one()
@@ -33,5 +37,7 @@ class SqcKioskDeviceRetireWizard(models.TransientModel):
         self.ensure_one()
         if self.device_id.status == 'retired':
             raise UserError(_('Thiết bị này đã được thanh lý hoặc ngừng hoạt động.'))
-        self.device_id.action_retire()
+        self.device_id.with_context(
+            sqc_kiosk_retire_reason=(self.reason or '').strip(),
+        ).action_retire()
         return {'type': 'ir.actions.act_window_close'}

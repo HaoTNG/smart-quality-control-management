@@ -34,6 +34,7 @@ class SqcKioskDeviceSession(models.Model):
             ('forced', 'Quản lý buộc đăng xuất'),
             ('device_disabled', 'Thiết bị bị vô hiệu hóa'),
             ('device_unavailable', 'Thiết bị rời chuyền (kho/bảo trì/hỏng/ngừng)'),
+            ('terminal_repaired', 'Thiết bị được cấp lại terminal'),
         ],
         string='Lý do kết thúc',
         readonly=True,

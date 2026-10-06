@@ -1,7 +1,7 @@
 (function () {
     'use strict';
 
-    const HEARTBEAT_INTERVAL_MS = 5 * 60 * 1000;
+    const HEARTBEAT_INTERVAL_MS = 15 * 1000;
 
     function initKiosk() {
         const root = document.querySelector('#sqc_kiosk_root');
@@ -52,6 +52,14 @@
             } catch (_) {
                 payload = {};
             }
+            if (payload.code === 'device_unavailable') {
+                window.location.assign('/sqc-kiosk');
+                return new Promise(() => {});
+            }
+            if (payload.code === 'terminal_required') {
+                window.location.assign('/sqc-kiosk/connect');
+                return new Promise(() => {});
+            }
             if (payload.code === 'session_expired') return handleSessionExpired(payload);
             if (!response.ok || payload.error) {
                 const serverMessage = payload.error || payload.message;
@@ -66,6 +74,14 @@
         const get = async (url) => {
             const response = await fetch(url, {credentials: 'same-origin'});
             const payload = await response.json().catch(() => ({}));
+            if (payload.code === 'device_unavailable') {
+                window.location.assign('/sqc-kiosk');
+                return new Promise(() => {});
+            }
+            if (payload.code === 'terminal_required') {
+                window.location.assign('/sqc-kiosk/connect');
+                return new Promise(() => {});
+            }
             if (payload.code === 'session_expired') return handleSessionExpired(payload);
             if (!response.ok || payload.error) {
                 throw new Error(payload.error || 'Không thể tải dữ liệu.');
@@ -76,6 +92,13 @@
         // Backend vẫn kiểm cookie terminal phải thuộc đúng UUID này.
         const deviceUid = root.dataset.deviceUid || '';
         const api = (path, query = '') => `/api/kcs-kiosk${path}/${encodeURIComponent(deviceUid)}${query}`;
+        // Nhớ tên + UUID máy (không phải bí mật): mất cookie terminal thì trang
+        // /sqc-kiosk/connect tự điền tên máy vào form "Gửi yêu cầu cấp lại".
+        try {
+            window.localStorage.setItem('sqc_kiosk_device', JSON.stringify({
+                uid: deviceUid, name: root.dataset.deviceName || '',
+            }));
+        } catch (_error) { /* localStorage bị chặn: người dùng tự nhập tên máy */ }
 
         // ------------------------------------------------------------
         // Chống "double touch" trên màn hình cảm ứng.
@@ -1016,6 +1039,10 @@
                 root.innerHTML = '<div class="sqc-kiosk-loading">Đang tải màn hình KCS...</div>';
                 if (!deviceUid) throw new Error('Không tìm thấy UUID Kiosk trên trang.');
                 const payload = await loadContext();
+                if (payload.available === false) {
+                    window.location.assign('/sqc-kiosk');
+                    return;
+                }
                 if (payload.pairing_state === 'disabled') throw new Error('Kiosk đang bị vô hiệu hóa.');
                 if (payload.pairing_state && payload.pairing_state !== 'ready') return renderPending();
                 if (!payload.authenticated) return renderLogin();
@@ -1047,15 +1074,33 @@
         });
         // Bộ đếm giây KCS chạy mỗi 250ms, chỉ cập nhật chữ (không render lại cả màn hình).
         setInterval(updateKcsTimer, 250);
-        // Heartbeat ~5 phút/lần; backend chỉ ghi nhận khi phiên nhân viên còn hợp lệ.
-        // Lỗi mạng bỏ qua: lần sau gửi lại.
+        // Kiểm tra trạng thái thiết bị định kỳ để khóa màn hình nhanh khi quản lý
+        // chuyển terminal khỏi trạng thái Đang sử dụng.
         const sendHeartbeat = () => fetch(api('/heartbeat'), {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             credentials: 'same-origin',
             body: '{}',
+        }).then(async (response) => {
+            const payload = await response.json().catch(() => ({}));
+            if (response.status === 401) {
+                window.location.assign('/sqc-kiosk/connect');
+            } else if (payload.available === false) {
+                window.location.assign('/sqc-kiosk');
+            }
         }).catch(() => {});
+        sendHeartbeat();
         setInterval(sendHeartbeat, HEARTBEAT_INTERVAL_MS);
+        // Máy thức dậy / tab hiện lại / có mạng lại: kiểm tra ngay để chặn tức
+        // thì nếu trong lúc đó máy bị chuyển Bảo trì / Hỏng / Vô hiệu hóa.
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') sendHeartbeat();
+        });
+        window.addEventListener('focus', sendHeartbeat);
+        window.addEventListener('online', sendHeartbeat);
+        window.addEventListener('pageshow', (event) => {
+            if (event.persisted) window.location.reload();
+        });
         start();
     }
 

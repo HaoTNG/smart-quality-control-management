@@ -836,7 +836,84 @@
 .sqc-terminal-connect-form button { width: 100%; margin-top: 16px; }
 .sqc-terminal-connect-card .sqc-kiosk-message { min-height: 0; margin-top: 12px; text-align: center; }
 .sqc-terminal-connect-card .sqc-kiosk-message:empty { display: none; }
+.sqc-terminal-link-button {
+    display: block;
+    width: 100%;
+    margin-top: 18px;
+    padding: 8px;
+    border: 0;
+    background: none;
+    color: #2f80ed;
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
+}
+.sqc-terminal-repair-waiting { text-align: center; font-size: 15px; color: var(--sqc-ink-soft); }
+.sqc-terminal-repair-waiting b { color: var(--sqc-ink); }
+.sqc-terminal-verify-code {
+    margin: 12px 0;
+    font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    font-size: 44px;
+    font-weight: 800;
+    letter-spacing: .12em;
+    color: var(--sqc-ink);
+}
 
 @media (max-width: 520px) {
     .sqc-kiosk-login-card.sqc-terminal-connect-card { padding: 28px 20px 22px; }
+}
+
+/* ============================================================
+   Màn hình chặn (/sqc-kiosk khi máy không ở trạng thái Đang sử dụng):
+   bảo trì, hỏng, vô hiệu hóa, chưa setup, chưa bàn giao.
+   ============================================================ */
+.sqc-kiosk-blocked-page { justify-content: center; align-items: center; }
+.sqc-kiosk-blocked {
+    --sqc-block-color: #2f80ed;
+    --sqc-block-soft: #eaf2fd;
+    width: 100%;
+    max-width: 640px;
+    border: 1px solid #d5dce8;
+    border-top: 6px solid var(--sqc-block-color);
+    border-radius: 12px;
+    background: #fff;
+    padding: 40px 36px 32px;
+    text-align: center;
+    box-shadow: 0 6px 24px rgba(20, 33, 61, .08);
+}
+.sqc-kiosk-blocked--warning { --sqc-block-color: #d97706; --sqc-block-soft: #fef3e2; }
+.sqc-kiosk-blocked--danger { --sqc-block-color: #d64545; --sqc-block-soft: #fdecec; }
+.sqc-kiosk-blocked-icon {
+    width: 72px;
+    height: 72px;
+    margin: 0 auto 18px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--sqc-block-soft);
+    color: var(--sqc-block-color);
+    font-size: 40px;
+    font-weight: 700;
+    line-height: 1;
+}
+.sqc-kiosk-app h1.sqc-kiosk-blocked-title { font-size: 30px; color: var(--sqc-block-color); }
+.sqc-kiosk-app .sqc-kiosk-blocked-message { margin-top: 12px; font-size: 18px; color: #14213d; }
+.sqc-kiosk-blocked-meta {
+    margin: 24px 0 0;
+    padding: 14px 18px;
+    border-radius: 8px;
+    background: #f5f7fb;
+    display: grid;
+    gap: 6px;
+    text-align: left;
+}
+.sqc-kiosk-blocked-meta > div { display: flex; gap: 12px; }
+.sqc-kiosk-blocked-meta dt { flex: 0 0 96px; margin: 0; font-weight: 600; color: #4b5875; }
+.sqc-kiosk-blocked-meta dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.sqc-kiosk-app .sqc-kiosk-blocked-hint { margin-top: 18px; font-size: 14px; color: #6b7487; }
+
+@media (max-width: 520px) {
+    .sqc-kiosk-blocked { padding: 28px 18px 22px; }
+    .sqc-kiosk-app h1.sqc-kiosk-blocked-title { font-size: 24px; }
 }

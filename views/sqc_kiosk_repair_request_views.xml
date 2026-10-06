@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_t4_sqc_kiosk_repair_request_list" model="ir.ui.view">
+        <field name="name">t4.sqc.kiosk.repair.request.list</field>
+        <field name="model">t4.sqc.kiosk.repair.request</field>
+        <field name="arch" type="xml">
+            <list string="Yêu cầu cấp lại" create="0" edit="0"
+                  decoration-info="state == 'pending'"
+                  decoration-success="state == 'done'"
+                  decoration-muted="state in ('rejected', 'cancelled')">
+                <field name="create_date" string="Gửi lúc"/>
+                <field name="device_id"/>
+                <field name="category_id" optional="hide"/>
+                <field name="line_id"/>
+                <field name="verify_code" class="font-monospace fw-bold"/>
+                <field name="token_last_used_at" optional="show"/>
+                <field name="expires_at" optional="hide"/>
+                <field name="state" widget="badge"
+                       decoration-info="state == 'pending'"
+                       decoration-success="state in ('approved', 'done')"/>
+                <field name="approved_by" optional="show"/>
+                <field name="done_at" optional="hide"/>
+                <field name="is_open" column_invisible="1"/>
+                <button name="action_approve" type="object" string="Duyệt" class="btn-primary"
+                        invisible="not is_open"
+                        confirm="Đã so mã xác nhận với màn hình máy? Cookie cũ của máy sẽ mất hiệu lực."/>
+                <button name="action_reject" type="object" string="Từ chối" invisible="not is_open"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_t4_sqc_kiosk_repair_request_search" model="ir.ui.view">
+        <field name="name">t4.sqc.kiosk.repair.request.search</field>
+        <field name="model">t4.sqc.kiosk.repair.request</field>
+        <field name="arch" type="xml">
+            <search string="Yêu cầu cấp lại">
+                <field name="device_id"/>
+                <field name="line_id"/>
+                <field name="verify_code"/>
+                <filter name="open" string="Đang chờ duyệt" domain="[('is_open', '=', True)]"/>
+                <filter name="done" string="Đã cấp lại" domain="[('state', '=', 'done')]"/>
+                <separator/>
+                <filter name="created" string="Ngày gửi" date="create_date"/>
+                <group>
+                    <filter name="group_device" string="Thiết bị" context="{'group_by': 'device_id'}"/>
+                    <filter name="group_state" string="Trạng thái" context="{'group_by': 'state'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_t4_sqc_kiosk_repair_request" model="ir.actions.act_window">
+        <field name="name">Yêu cầu cấp lại</field>
+        <field name="res_model">t4.sqc.kiosk.repair.request</field>
+        <field name="view_mode">list</field>
+        <field name="search_view_id" ref="view_t4_sqc_kiosk_repair_request_search"/>
+        <field name="context">{'search_default_open': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Không có máy nào đang chờ cấp lại</p>
+            <p>Máy mất cookie mở /sqc-kiosk/connect → "Máy cũ mất kết nối" → nhập tên máy để gửi yêu cầu.</p>
+        </field>
+    </record>
+</odoo>

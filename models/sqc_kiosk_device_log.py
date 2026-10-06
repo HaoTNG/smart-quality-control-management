@@ -10,6 +10,7 @@ LOG_EVENTS = [
     ('broken', 'Đánh dấu hỏng'),
     ('retired', 'Ngừng hoạt động'),
     ('credential_revoked', 'Thu hồi quyền terminal'),
+    ('repaired', 'Cấp lại terminal'),
     ('disabled', 'Vô hiệu hóa'),
     ('enabled', 'Kích hoạt lại'),
     ('archived', 'Lưu trữ'),

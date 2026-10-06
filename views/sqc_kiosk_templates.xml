@@ -13,7 +13,8 @@
                 <t t-call-assets="web.assets_frontend" t-js="false"/>
             </head>
             <body class="sqc-kiosk-body">
-                <div id="sqc_kiosk_root" t-att-data-device-uid="kiosk.device_uid" t-att-data-kiosk-id="kiosk.id">
+                <div id="sqc_kiosk_root" t-att-data-device-uid="kiosk.device_uid" t-att-data-kiosk-id="kiosk.id"
+                     t-att-data-device-name="kiosk.name">
                     <div class="sqc-kiosk-loading">Đang tải màn hình KCS...</div>
                 </div>
                 <t t-call-assets="web.assets_frontend" t-css="false"/>
@@ -38,20 +39,50 @@
                     <main class="sqc-kiosk-app sqc-terminal-connect-page"><div id="sqc_terminal_connect_root"><div class="sqc-kiosk-card sqc-kiosk-login-card sqc-terminal-connect-card">
                         <p class="sqc-kiosk-eyebrow">SQC TERMINAL</p>
                         <h1 class="sqc-kiosk-login-title">Kết nối terminal</h1>
-                        <p class="sqc-terminal-connect-hint">Nhập mã đăng ký do quản trị viên tạo trong Backend.</p>
-                        <form id="sqc_terminal_connect_form" class="sqc-terminal-connect-form">
-                            <label for="sqc_enrollment_code">Mã đăng ký</label>
-                            <input id="sqc_enrollment_code" name="enrollment_code" class="sqc-enrollment-code-input" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="48" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" required="required"/>
-                            <button type="submit" class="sqc-kiosk-primary sqc-kiosk-big-button">Kết nối terminal</button>
-                        </form>
-                        <p id="sqc_terminal_connect_message" role="status" class="sqc-kiosk-message"></p>
+                        <div id="sqc_terminal_enroll_section">
+                            <p class="sqc-terminal-connect-hint">Máy mới: nhập mã đăng ký do quản trị viên tạo trong Backend.</p>
+                            <form id="sqc_terminal_connect_form" class="sqc-terminal-connect-form">
+                                <label for="sqc_enrollment_code">Mã đăng ký</label>
+                                <input id="sqc_enrollment_code" name="enrollment_code" class="sqc-enrollment-code-input" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="48" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" required="required"/>
+                                <button type="submit" class="sqc-kiosk-primary sqc-kiosk-big-button">Kết nối terminal</button>
+                            </form>
+                            <p id="sqc_terminal_connect_message" role="status" class="sqc-kiosk-message"></p>
+                            <button type="button" id="sqc_repair_show" class="sqc-terminal-link-button">Máy cũ mất kết nối? Gửi yêu cầu cấp lại</button>
+                        </div>
+                        <!-- Máy đã đăng ký nhưng mất cookie: gửi yêu cầu, quản lý Duyệt, máy tự vào kiosk. -->
+                        <div id="sqc_terminal_repair_section" hidden="hidden">
+                            <form id="sqc_terminal_repair_form" class="sqc-terminal-connect-form">
+                                <label for="sqc_repair_device_name">Tên máy (ghi trên tem dán máy)</label>
+                                <input id="sqc_repair_device_name" name="device_name" class="sqc-enrollment-code-input" autocapitalize="characters" spellcheck="false" maxlength="128" placeholder="VD: KCS-001" required="required"/>
+                                <button type="submit" class="sqc-kiosk-primary sqc-kiosk-big-button">Gửi yêu cầu cấp lại</button>
+                            </form>
+                            <div id="sqc_terminal_repair_waiting" class="sqc-terminal-repair-waiting" hidden="hidden">
+                                <p>Máy <b id="sqc_repair_waiting_device"></b>: đọc mã xác nhận cho quản trị viên</p>
+                                <p id="sqc_repair_verify_code" class="sqc-terminal-verify-code"></p>
+                                <p>Đang chờ duyệt… Máy sẽ tự vào màn hình KCS khi được duyệt.</p>
+                            </div>
+                            <p id="sqc_terminal_repair_message" role="status" class="sqc-kiosk-message"></p>
+                            <button type="button" id="sqc_repair_back" class="sqc-terminal-link-button">Quay lại nhập mã đăng ký</button>
+                        </div>
                     </div></div></main>
                 </t>
                 <t t-else="">
-                    <main class="sqc-kiosk-app"><section class="sqc-kiosk-error">
-                        <h1>Terminal đã bị vô hiệu hóa</h1>
-                        <p>Vui lòng liên hệ quản trị viên để kích hoạt lại terminal.</p>
-                    </section></main>
+                    <!-- Màn hình chặn: máy không ở trạng thái Đang sử dụng (bảo trì, hỏng,
+                         vô hiệu hóa, chưa setup, chưa bàn giao). Tự mở lại khi được dùng. -->
+                    <main class="sqc-kiosk-app sqc-kiosk-blocked-page">
+                        <section t-attf-class="sqc-kiosk-blocked sqc-kiosk-blocked--#{block and block['tone'] or 'info'}"
+                                 t-att-data-sqc-heartbeat-uid="device_uid"
+                                 t-att-data-sqc-block-code="block and block['code'] or ''">
+                            <div class="sqc-kiosk-blocked-icon" aria-hidden="true">
+                                <t t-if="block and block['tone'] == 'warning'">!</t>
+                                <t t-elif="block and block['tone'] == 'danger'">×</t>
+                                <t t-else="">i</t>
+                            </div>
+                            <h1 class="sqc-kiosk-blocked-title" t-esc="block and block['title'] or 'Terminal không khả dụng'"/>
+                            <p class="sqc-kiosk-blocked-message" t-esc="block and block['message'] or ''"/>
+                            <p class="sqc-kiosk-blocked-hint">Không thể đăng nhập KCS trên máy này. Màn hình tự mở lại khi quản trị viên đưa máy vào sử dụng.</p>
+                        </section>
+                    </main>
                 </t>
                 <t t-call-assets="web.assets_frontend" t-css="false"/>
             </body>

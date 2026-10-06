@@ -130,6 +130,16 @@ class SqcKioskDevice(models.Model):
         string='Hoạt động cuối', readonly=True, copy=False,
         help='Lần hoạt động cuối của kiosk trong phiên nhân viên đã đăng nhập.',
     )
+    token_last_used_at = fields.Datetime(
+        string='Cookie dùng lần cuối', readonly=True, copy=False,
+        help='Lần cuối trình duyệt của máy gửi cookie terminal hợp lệ (mở trang kiosk / '
+             'heartbeat 5 phút/lần, kể cả khi chưa có nhân viên đăng nhập).',
+    )
+    retired_at = fields.Datetime(
+        string='Ngừng hoạt động lúc', readonly=True, copy=False,
+        help='Thời điểm thanh lý / ngừng hoạt động: cookie terminal và UUID cũ bị thu hồi, '
+             'máy về trạng thái chưa setup.',
+    )
     browser_info = fields.Text(string='Thông tin browser', readonly=True, copy=False)
     last_employee_id = fields.Many2one('t4.sqc.employee', string='Nhân viên đăng nhập cuối', readonly=True, copy=False)
     session_ids = fields.One2many(
@@ -316,7 +326,31 @@ class SqcKioskDevice(models.Model):
         )
         return devices
 
+    # Thanh lý / ngừng hoạt động trả máy về lúc chưa setup: thu hồi cookie
+    # terminal + UUID (trình duyệt cũ rơi về /sqc-kiosk/connect như máy chưa
+    # đăng ký), xóa Xưởng/Chuyền/Vị trí. Vị trí cũ còn trong Lịch sử thiết bị.
+    def _retire_vals(self):
+        return {
+            'terminal_token_hash': False,
+            'device_uid': str(uuid.uuid4()),
+            'pairing_state': 'unconfigured',
+            'pairing_state_before_disable': False,
+            'factory_id': False,
+            'line_id': False,
+            'location': False,
+            'retired_at': fields.Datetime.now(),
+        }
+
     def write(self, vals):
+        retiring = vals.get('status') == 'retired'
+        if retiring:
+            if len(self) > 1:
+                for record in self:
+                    record.write(vals)
+                return True
+            vals = dict(vals, terminal_token_hash=False)
+            if self.status != 'retired':
+                vals.update(self._retire_vals())
         setup_fields = {
             'name',
             'backend_url',
@@ -325,15 +359,13 @@ class SqcKioskDevice(models.Model):
             'factory_id',
             'line_id',
         }
-        if setup_fields.intersection(vals) and any(
+        if not retiring and setup_fields.intersection(vals) and any(
             record.pairing_state != 'unconfigured' for record in self
         ):
             raise UserError(
                 'Thiết bị đã cấu hình nên thông tin thiết bị đang bị khóa. '
                 'Hãy dùng "Đưa về chờ cấu hình" trước khi thay đổi.'
             )
-        if vals.get('status') == 'retired':
-            vals = dict(vals, terminal_token_hash=False)
         if vals.get('active'):
             # Bỏ lưu trữ = lấy lại một suất của danh mục.
             self.env['t4.sqc.kiosk.device.category']._reserve_capacity(Counter(
@@ -361,7 +393,7 @@ class SqcKioskDevice(models.Model):
 
     _LOG_TRACKED_FIELDS = {
         'status', 'pairing_state', 'active', 'factory_id', 'line_id',
-        'terminal_token_hash',
+        'terminal_token_hash', 'device_uid',
     }
     _STATUS_EVENTS = {
         'in_use': 'in_use', 'in_stock': 'in_stock', 'maintenance': 'maintenance',
@@ -375,6 +407,10 @@ class SqcKioskDevice(models.Model):
         for record in self:
             old = before.get(record.id, {})
             events = []
+            retired_now = 'status' in old and old['status'] != 'retired' and record.status == 'retired'
+            # Thanh lý tự đưa về chờ cấu hình: không ghi thêm sự kiện cấu hình.
+            if retired_now:
+                old.pop('pairing_state', None)
             if 'pairing_state' in old and old['pairing_state'] != record.pairing_state:
                 if record.pairing_state == 'disabled':
                     events.append(('disabled', False))
@@ -386,14 +422,20 @@ class SqcKioskDevice(models.Model):
                 # "Đưa về chờ cấu hình" tự trả máy về kho: không ghi trùng.
                 if not (events and events[-1][0] == 'unconfigured' and record.status == 'in_stock'):
                     labels = dict(self._fields['status'].selection)
-                    events.append((
-                        self._STATUS_EVENTS[record.status],
-                        '%s → %s' % (labels.get(old['status'], ''), labels.get(record.status, '')),
-                    ))
+                    note = '%s → %s' % (labels.get(old['status'], ''), labels.get(record.status, ''))
+                    reason = retired_now and self.env.context.get('sqc_kiosk_retire_reason')
+                    if reason:
+                        note = '%s. Lý do: %s' % (note, reason)
+                    events.append((self._STATUS_EVENTS[record.status], note))
+            revoked = []
             if old.get('terminal_token_hash') and not record.terminal_token_hash:
+                revoked.append('cookie terminal')
+            if old.get('device_uid') and old['device_uid'] != record.device_uid:
+                revoked.append('UUID %s' % old['device_uid'])
+            if revoked:
                 events.append((
                     'credential_revoked',
-                    'Quyền truy cập terminal đã bị thu hồi khi thanh lý thiết bị.',
+                    'Thanh lý: thu hồi %s; máy về trạng thái chưa setup.' % ', '.join(revoked),
                 ))
             if 'active' in old and old['active'] != record.active:
                 events.append(('unarchived' if record.active else 'archived', False))
@@ -436,6 +478,7 @@ class SqcKioskDevice(models.Model):
             )
 
     def _set_status(self, status):
+        self._check_not_retired()
         self._check_configured()
         self.write({'status': status})
         return True
@@ -457,31 +500,84 @@ class SqcKioskDevice(models.Model):
 
     def action_retire(self):
         # Có thể thanh lý cả thiết bị đã đăng ký nhưng chưa từng cấu hình.
-        self.write({'status': 'retired'})
+        # write() thu hồi cookie + UUID, đóng phiên và đưa máy về chưa setup.
+        self.filtered(lambda record: record.status != 'retired').write({'status': 'retired'})
         return True
+
+    def action_open_retire_wizard(self):
+        self.ensure_one()
+        return self.env['t4.sqc.kiosk.device.retire.wizard'].create({
+            'device_id': self.id,
+        }).action_open()
 
     def action_return_to_stock(self):
         # Giữ nguyên cấu hình, Xưởng/Chuyền và gateway: máy thành dự phòng.
         return self._set_status('in_stock')
 
-    def _check_usable(self):
-        """Chặn đăng nhập kiosk nếu chưa cấu hình hoặc chưa được bàn giao."""
+    # Màn hình chặn trên kiosk theo từng trạng thái (code -> tiêu đề, lời nhắn, tông màu).
+    KIOSK_BLOCKS = {
+        'disabled': (
+            'Máy đã bị vô hiệu hóa',
+            'Quản trị viên đã khóa terminal này. Liên hệ quản trị viên để kích hoạt lại.',
+            'danger',
+        ),
+        'maintenance': (
+            'Máy đang bảo trì',
+            'Thiết bị đang được bảo trì, tạm ngừng làm KCS. Liên hệ quản trị viên khi bảo trì xong.',
+            'warning',
+        ),
+        'broken': (
+            'Máy đang báo hỏng',
+            'Thiết bị đã được đánh dấu Hỏng. Liên hệ bộ phận kỹ thuật để kiểm tra, sửa chữa.',
+            'danger',
+        ),
+        'retired': (
+            'Máy đã ngừng hoạt động',
+            'Thiết bị đã được thanh lý / ngừng hoạt động và không còn dùng được.',
+            'danger',
+        ),
+        'unconfigured': (
+            'Máy chưa được setup',
+            'Quản trị viên cần nhập Nhà xưởng, Chuyền và Xác nhận đã cấu hình cho máy này.',
+            'info',
+        ),
+        'in_stock': (
+            'Máy chưa được bàn giao',
+            'Máy đang ở Tồn kho. Quản trị viên cần Bàn giao / Đưa vào sử dụng trước khi đăng nhập.',
+            'info',
+        ),
+    }
+
+    def _kiosk_block(self):
+        """Lý do máy không được chạy màn hình KCS: dict(code, title, message,
+        tone), hoặc False khi máy dùng được (Đã cấu hình + Đang sử dụng)."""
         self.ensure_one()
-        if self.pairing_state == 'disabled':
-            raise UserError(_('Terminal "%s" đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên.') % self.name)
-        if self.pairing_state != 'ready':
-            raise UserError(_('Thiết bị "%s" chưa được setup xong. Vui lòng liên hệ quản trị viên.') % self.name)
-        if self.status == 'in_stock':
+        if self.status == 'retired':
+            code = 'retired'
+        elif self.pairing_state == 'disabled':
+            code = 'disabled'
+        elif self.pairing_state != 'ready':
+            code = 'unconfigured'
+        elif self.status in self.USABLE_STATUSES:
+            return False
+        else:
+            code = self.status
+        title, message, tone = self.KIOSK_BLOCKS[code]
+        return {'code': code, 'title': title, 'message': message, 'tone': tone}
+
+    def _check_usable(self):
+        """Chặn đăng nhập kiosk nếu máy không ở trạng thái dùng được."""
+        block = self._kiosk_block()
+        if block:
+            raise UserError('%s: %s' % (block['title'], block['message']))
+
+    def _check_not_retired(self):
+        retired = self.filtered(lambda record: record.status == 'retired')
+        if retired:
             raise UserError(
-                _('Thiết bị "%s" đang ở Tồn kho. Vui lòng yêu cầu quản lý bàn giao trước khi đăng nhập.')
-                % self.name
-            )
-        if self.status not in self.USABLE_STATUSES:
-            raise UserError(
-                _('Thiết bị "%(device)s" đang ở trạng thái "%(status)s", không thể sử dụng.') % {
-                    'device': self.name,
-                    'status': dict(self._fields['status'].selection)[self.status],
-                }
+                'Thiết bị %s đã ngừng hoạt động / thanh lý, không thể cấu hình hay sử dụng lại. '
+                'Đăng ký máy bằng mã đăng ký mới nếu muốn dùng lại.'
+                % ', '.join(retired.mapped('name'))
             )
 
     def _find_plan(self):
@@ -672,6 +768,7 @@ class SqcKioskDevice(models.Model):
 
     def action_mark_ready(self):
         self.ensure_one()
+        self._check_not_retired()
         missing = []
         for field_name, label in (
             ('terminal_type', 'loại terminal'),
@@ -691,6 +788,7 @@ class SqcKioskDevice(models.Model):
 
     def action_mark_unconfigured(self):
         # Cần setup lại thì máy rời chuyền: về Tồn kho, đóng phiên đang mở.
+        self._check_not_retired()
         self.write({'pairing_state': 'unconfigured', 'status': 'in_stock'})
         self._open_sessions().action_close('device_unavailable')
         return True

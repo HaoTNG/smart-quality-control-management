@@ -6,15 +6,48 @@
         <field name="arch" type="xml">
             <form string="Tạo mã đăng ký terminal">
                 <group>
-                    <field name="category_id" options="{'no_create': True}" readonly="enrollment_code != False"/>
+                    <field name="purpose" widget="radio" options="{'horizontal': true}"
+                           readonly="enrollment_code or request_state not in (False, 'pending')"/>
+                </group>
+                <!-- Đăng ký máy mới: mã 10 phút -->
+                <group invisible="purpose != 'enroll'">
+                    <field name="category_id" options="{'no_create': True}"
+                           required="purpose == 'enroll'" readonly="enrollment_code"/>
                     <field name="enrollment_code" widget="CopyClipboardChar" class="font-monospace" readonly="1" force_save="1"/>
                     <field name="expires_at" readonly="1"/>
                 </group>
-                <div class="alert alert-info" role="alert">
+                <div class="alert alert-info" role="alert" invisible="purpose != 'enroll'">
                     Mã chỉ dùng một lần và có hiệu lực 10 phút. Hãy nhập mã này tại /sqc-kiosk/connect.
                 </div>
+                <!-- Cấp lại máy cũ: duyệt yêu cầu do chính máy mất cookie gửi lên -->
+                <group invisible="purpose != 'repair'">
+                    <field name="request_id" options="{'no_create': True, 'no_open': True}"
+                           required="purpose == 'repair'" readonly="request_state not in (False, 'pending')"
+                           placeholder="Chưa có máy nào gửi yêu cầu cấp lại"/>
+                    <field name="request_verify_code" string="Mã xác nhận" invisible="not request_id"
+                           class="fs-3 fw-bold font-monospace"/>
+                    <field name="request_line_id" string="Chuyền" invisible="not request_id"/>
+                    <field name="request_token_last_used_at" string="Cookie cũ dùng lần cuối" invisible="not request_id"/>
+                    <field name="request_state" string="Trạng thái" invisible="not request_id"/>
+                </group>
+                <div class="alert alert-info" role="alert" invisible="purpose != 'repair' or request_state not in (False, 'pending')">
+                    Danh sách chỉ có máy đã tự gửi yêu cầu từ màn hình /sqc-kiosk/connect (máy đang mất cookie).
+                    <b>So mã xác nhận với mã đang hiện trên màn hình máy</b> rồi bấm Duyệt: máy tự vào kiosk sau vài
+                    giây, giữ nguyên UUID, Xưởng/Chuyền, trạng thái, lịch sử; cookie cũ mất hiệu lực.
+                </div>
+                <div class="alert alert-success" role="alert" invisible="request_state not in ('approved', 'done')">
+                    Đã duyệt. Máy kiosk sẽ tự vào màn hình KCS trong vài giây.
+                </div>
+                <div class="alert alert-secondary" role="alert" invisible="request_state != 'rejected'">
+                    Đã từ chối yêu cầu.
+                </div>
                 <footer>
-                    <button name="action_generate" type="object" string="Tạo mã mới" class="btn-primary"/>
+                    <button name="action_generate" type="object" string="Tạo mã mới" class="btn-primary"
+                            invisible="purpose != 'enroll'"/>
+                    <button name="action_approve_request" type="object" string="Duyệt cấp lại" class="btn-primary"
+                            invisible="purpose != 'repair' or request_state != 'pending'"/>
+                    <button name="action_reject_request" type="object" string="Từ chối" class="btn-secondary"
+                            invisible="purpose != 'repair' or request_state != 'pending'"/>
                     <button string="Đóng" special="cancel" class="btn-secondary"/>
                 </footer>
             </form>
