@@ -1,0 +1,206 @@
+openapi: 3.0.3
+info:
+  title: Smart Quality Control Kiosk API
+  version: 19.0.1
+  description: HTTP contract for terminal enrollment and the KCS kiosk workflow.
+servers:
+  - url: /
+tags:
+  - name: Terminal
+  - name: Kiosk
+paths:
+  /api/sqc-kiosk/enroll:
+    post:
+      tags: [Terminal]
+      summary: Enroll a browser terminal with a one-time code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EnrollmentRequest' }
+      responses:
+        '200':
+          description: Terminal enrolled
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SuccessResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/kcs-kiosk/context/{device_uid}:
+    get:
+      tags: [Kiosk]
+      summary: Read device and current inspection context
+      parameters: [{ $ref: '#/components/parameters/DeviceUid' }]
+      responses:
+        '200': { $ref: '#/components/responses/JsonResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/kcs-kiosk/setup/{device_uid}:
+    post:
+      tags: [Kiosk]
+      summary: Legacy setup endpoint retained for older clients
+      parameters: [{ $ref: '#/components/parameters/DeviceUid' }]
+      responses:
+        '200': { $ref: '#/components/responses/JsonResponse' }
+  /api/kcs-kiosk/heartbeat/{device_uid}:
+    post:
+      tags: [Kiosk]
+      summary: Update the active employee session heartbeat
+      parameters: [{ $ref: '#/components/parameters/DeviceUid' }]
+      responses:
+        '200': { $ref: '#/components/responses/JsonResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/kcs-kiosk/login/{device_uid}:
+    post:
+      tags: [Kiosk]
+      summary: Log an employee into a terminal
+      parameters: [{ $ref: '#/components/parameters/DeviceUid' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/JsonResponse' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/kcs-kiosk/logout/{device_uid}:
+    post:
+      tags: [Kiosk]
+      summary: Close the active employee session
+      parameters: [{ $ref: '#/components/parameters/DeviceUid' }]
+      responses:
+        '200': { $ref: '#/components/responses/JsonResponse' }
+  /api/kcs-kiosk/rfid/scan/{device_uid}:
+    post:
+      tags: [Kiosk]
+      summary: Ask the configured RFID gateway for one EPC
+      parameters: [{ $ref: '#/components/parameters/DeviceUid' }]
+      responses:
+        '200': { $ref: '#/components/responses/JsonResponse' }
+        '502': { $ref: '#/components/responses/GatewayError' }
+  /api/kcs-kiosk/rfid/{device_uid}:
+    post:
+      tags: [Kiosk]
+      summary: Start or finish an inspection with an RFID value
+      parameters: [{ $ref: '#/components/parameters/DeviceUid' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RfidRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/JsonResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/kcs-kiosk/check/{check_id}:
+    post:
+      tags: [Kiosk]
+      summary: Save one checklist result and its defect locations
+      parameters:
+        - name: check_id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CheckRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/JsonResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/kcs-kiosk/state/{device_uid}:
+    get:
+      tags: [Kiosk]
+      summary: Restore the in-progress inspection state
+      parameters: [{ $ref: '#/components/parameters/DeviceUid' }]
+      responses:
+        '200': { $ref: '#/components/responses/JsonResponse' }
+  /api/kcs-kiosk/document-image/{device_uid}:
+    get:
+      tags: [Kiosk]
+      summary: Fetch the current document image
+      parameters:
+        - { $ref: '#/components/parameters/DeviceUid' }
+        - name: side
+          in: query
+          required: true
+          schema: { type: string, enum: [front, back] }
+      responses:
+        '200': { description: Image bytes or a JSON error }
+  /api/kcs-kiosk/history/{device_uid}:
+    get:
+      tags: [Kiosk]
+      summary: Fetch inspection history for an RFID tag
+      parameters:
+        - { $ref: '#/components/parameters/DeviceUid' }
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 1 }
+      responses:
+        '200': { $ref: '#/components/responses/JsonResponse' }
+components:
+  parameters:
+    DeviceUid:
+      name: device_uid
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  schemas:
+    EnrollmentRequest:
+      type: object
+      required: [code]
+      properties:
+        code: { type: string, minLength: 1 }
+    LoginRequest:
+      type: object
+      required: [code, pin]
+      properties:
+        code: { type: string, pattern: '^[0-9]{10}$' }
+        pin: { type: string, pattern: '^[0-9]{6}$' }
+    RfidRequest:
+      type: object
+      required: [rfid]
+      properties:
+        rfid: { type: string, minLength: 1 }
+        confirm_short_duration: { type: boolean }
+    CheckRequest:
+      type: object
+      required: [kiosk_uuid, has_defect]
+      properties:
+        kiosk_uuid: { type: string, format: uuid }
+        has_defect: { type: boolean }
+        quantity: { type: number, minimum: 0 }
+        location: { type: string }
+        location_points: { type: array, items: { type: object } }
+        note: { type: string }
+        image: { type: string, description: Base64-encoded image data }
+    SuccessResponse:
+      type: object
+      properties:
+        ok: { type: boolean, enum: [true] }
+    ErrorResponse:
+      type: object
+      required: [ok, error]
+      properties:
+        ok: { type: boolean, enum: [false] }
+        error: { type: string }
+        code: { type: string }
+  responses:
+    JsonResponse:
+      description: JSON response. Error responses use ErrorResponse.
+      content:
+        application/json:
+          schema: { oneOf: [{ $ref: '#/components/schemas/SuccessResponse' }, { $ref: '#/components/schemas/ErrorResponse' }] }
+    BadRequest:
+      description: Invalid request or RFID value
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+    Unauthorized:
+      description: Missing or expired terminal/session credentials
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+    Conflict:
+      description: Device or inspection state conflict
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+    GatewayError:
+      description: RFID gateway unavailable or returned an invalid response
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
