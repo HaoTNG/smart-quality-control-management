@@ -3,3 +3,4 @@ __pycache__/
 
 # Local Odoo/runtime artifacts
 *.log
+.env
