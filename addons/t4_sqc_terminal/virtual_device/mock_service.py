@@ -94,7 +94,7 @@ class MockRFIDService:
                         try:
                             await ws.send_json(msg)
                         except Exception:
-                        disconnected_clients.add(ws)
+                            disconnected_clients.add(ws)
                 
                 self.clients -= disconnected_clients
 
