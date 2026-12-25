@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="ir_cron_sqc_kiosk_expire_enrollment_codes" model="ir.cron">
+        <field name="name">SQC Kiosk: Expire enrollment codes</field>
+        <field name="model_id" ref="model_t4_sqc_kiosk_enrollment_code"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_expire_available()</field>
+        <field name="interval_number">10</field>
+        <field name="interval_type">minutes</field>
+        <field name="active">True</field>
+    </record>
+</odoo>

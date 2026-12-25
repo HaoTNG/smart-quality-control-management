@@ -25,6 +25,7 @@ Odoo HTTP/QWeb, JavaScript and SCSS while KCS data remains dynamic.
         'data/sqc_kiosk_device_category_data.xml',
         'data/sqc_kiosk_sequence_data.xml',
         'data/sqc_kiosk_session_data.xml',
+        'data/sqc_kiosk_enrollment_cleanup_data.xml',
         'views/sqc_kiosk_device_views.xml',
         'views/sqc_kiosk_device_category_views.xml',
         'views/sqc_kiosk_enrollment_views.xml',

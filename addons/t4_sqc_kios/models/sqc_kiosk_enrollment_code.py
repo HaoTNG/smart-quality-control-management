@@ -42,6 +42,11 @@ class SqcKioskEnrollmentCode(models.Model):
     )
     created_by = fields.Many2one('res.users', string='Người tạo', required=True, readonly=True, copy=False)
 
+    _enrollment_expiry_index = models.Index(
+        't4_sqc_kiosk_enrollment_code_expiry_idx',
+        'state', 'expires_at',
+    )
+
     @staticmethod
     def hash_code(value):
         return hashlib.sha256((value or '').encode('utf-8')).hexdigest()
@@ -112,3 +117,16 @@ class SqcKioskEnrollmentCode(models.Model):
         for record in self:
             if record.state == 'available':
                 record.write({'state': 'revoked'})
+
+    @api.model
+    def _cron_expire_available(self):
+        """Mark stale codes as expired while keeping their audit history."""
+        self.env.cr.execute(
+            """
+            UPDATE t4_sqc_kiosk_enrollment_code
+               SET state = 'expired', write_date = NOW(), write_uid = %s
+             WHERE state = 'available'
+               AND expires_at < (NOW() AT TIME ZONE 'UTC')
+            """,
+            (self.env.uid,),
+        )
