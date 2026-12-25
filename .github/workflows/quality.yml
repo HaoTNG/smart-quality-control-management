@@ -1,0 +1,49 @@
+name: Quality
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  static-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install validation tools
+        run: python -m pip install --disable-pip-version-check pyyaml
+      - name: Compile Python sources
+        run: |
+          python -m compileall -q addons
+      - name: Validate XML files
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          files = list(Path('addons').rglob('*.xml'))
+          for path in files:
+              ElementTree.parse(path)
+          print(f'validated {len(files)} XML files')
+          PY
+      - name: Validate Docker Compose
+        env:
+          POSTGRES_PASSWORD: ci-database-password
+          ODOO_ADMIN_PASSWORD: ci-admin-password
+        run: docker compose config --quiet
+      - name: Validate OpenAPI document
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          try:
+              import yaml
+          except ImportError:
+              raise SystemExit('PyYAML is required to validate docs/openapi.yaml')
+          document = yaml.safe_load(Path('docs/openapi.yaml').read_text())
+          assert document['openapi'] == '3.0.3'
+          assert document['paths']
+          print(f"validated {len(document['paths'])} API paths")
+          PY
