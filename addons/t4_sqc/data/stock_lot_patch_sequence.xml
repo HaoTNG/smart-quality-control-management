@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="seq_stock_lot_patch" model="ir.sequence">
+        <field name="name">Mã Lô hàng KCS</field>
+        <field name="code">stock.lot.patch</field>
+        <field name="prefix">PATCH/%(year)s/%(month)s/</field>
+        <field name="padding">4</field>
+        <field name="number_increment">1</field>
+    </record>
+</odoo>

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Hiển thị SKU tự sinh ngay dưới tên sản phẩm.
+         View variant (product_normal_form_view) kế thừa từ view này nên
+         field sku của product.product cũng hiện ở form variant.
+
+         LƯU Ý: không neo xpath vào field[@name='default_code'] — ở
+         product.product_template_form_view (view chung, không phải view
+         riêng cho variant) field này không còn tồn tại dạng <field> thô
+         nữa (Odoo tách default_code/Internal Reference sang view khác
+         dành riêng cho product.product), nên neo vào đó sẽ làm upgrade
+         module lỗi ParseError "cannot be located in parent view". Neo vào
+         field "name" (Tên sản phẩm) vì field này chắc chắn luôn có mặt
+         trong mọi phiên bản của view chung này.
+
+         Neo vào div.oe_title (khối tiêu đề tên sản phẩm) thay vì trực tiếp
+         field "name": đặt "after" ngay trên field lồng trong <h1> sẽ chèn
+         SKU dính liền vào cùng dòng chữ tiêu đề to; đặt sau cả div thì SKU
+         xuống dòng riêng, nhìn giống ý định gốc "ngay dưới tên sản phẩm"
+         hơn. Class "oe_title" là class chuẩn rất lâu đời của Odoo, ổn định
+         hơn nhiều so với cấu trúc field bên trong. -->
+    <record id="view_product_template_form_sku" model="ir.ui.view">
+        <field name="name">product.template.form.t4.sqc.sku</field>
+        <field name="model">product.template</field>
+        <field name="inherit_id" ref="product.product_template_form_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[hasclass('oe_title')]" position="after">
+                <field name="sku" readonly="1"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

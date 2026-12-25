@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+    <odoo>
+        <menuitem id="menu_sqc_root"
+                name="SQC"
+                sequence="50"
+            groups="t4_sqc.group_t4_sqc_user"/>
+
+        <menuitem id="menu_sqc_configuration"
+                name="Danh mục"
+                parent="menu_sqc_root"
+                sequence="20"
+                groups="t4_sqc.group_t4_sqc_user"/>
+
+        <menuitem id="menu_sqc_defect_category"
+                name="Category lỗi"
+                parent="menu_sqc_configuration"
+                action="action_sqc_defect_category"
+                sequence="10"
+                groups="t4_sqc.group_t4_sqc_user"/>
+
+        <menuitem id="menu_sqc_defect_type"
+                name="Lỗi"
+                parent="menu_sqc_configuration"
+                action="action_sqc_defect_type"
+                sequence="20"
+                groups="t4_sqc.group_t4_sqc_user"/>
+
+        <menuitem id="menu_sqc_defect_severity"
+                name="Mức độ lỗi"
+                parent="menu_sqc_configuration"
+                action="action_sqc_defect_severity"
+                sequence="30"
+                groups="t4_sqc.group_t4_sqc_user"/>
+
+        <menuitem id="menu_sqc_epc_header"
+                name="Cấu hình Header EPC"
+                parent="menu_sqc_configuration"
+                action="action_t4_sqc_epc_header"
+                sequence="40"
+                groups="t4_sqc.group_t4_sqc_user"/>
+
+        <menuitem id="menu_sqc_workcenter_factory"
+                name="Nhà xưởng"
+                parent="menu_sqc_configuration"
+                action="action_mrp_workcenter_factory"
+                sequence="45"
+                groups="t4_sqc.group_t4_sqc_user"/>
+
+        <menuitem id="menu_sqc_workcenter_line"
+                name="Chuyền may"
+                parent="menu_sqc_configuration"
+                action="action_mrp_workcenter_line"
+                sequence="46"
+                groups="t4_sqc.group_t4_sqc_user"/>
+
+        <menuitem id="menu_sqc_company"
+                name="Công ty"
+                parent="menu_sqc_configuration"
+                action="base.action_res_company_form"
+                sequence="50"
+                groups="t4_sqc.group_t4_sqc_user"/>
+
+        <menuitem
+            id="menu_t4_sqc_kcs"
+            name="KCS"
+            parent="menu_sqc_root"
+            sequence="10"
+        />
+
+        <menuitem
+            id="menu_t4_sqc_document"
+            name="Tài liệu KCS"
+            parent="menu_t4_sqc_kcs"
+            action="action_t4_sqc_document"
+            sequence="10"
+        />
+
+        <menuitem
+            id="menu_t4_sqc_plan"
+            name="Kế hoạch KCS"
+            parent="menu_t4_sqc_kcs"
+            action="action_t4_sqc_plan"
+            sequence="20"
+        />
+
+        <menuitem
+            id="menu_t4_sqc_result"
+            name="Kết quả KCS"
+            parent="menu_t4_sqc_kcs"
+            action="action_t4_sqc_result"
+            sequence="30"
+        />
+
+        <menuitem
+            id="menu_t4_sqc_repair"
+            name="Kết Quả Sửa chữa KCS"
+            parent="menu_t4_sqc_kcs"
+            action="action_t4_sqc_repair"
+            sequence="40"
+        />
+
+        <menuitem
+            id="menu_stock_lot_patch"
+            name="Lô hàng KCS"
+            parent="menu_t4_sqc_kcs"
+            action="action_stock_lot_patch"
+            sequence="50"
+        />
+    </odoo>

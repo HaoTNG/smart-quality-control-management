@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>RFID Hardware API Client Simulator (Demo Interface)</title>
+  <style>
+    :root{--ink:#172033;--muted:#65748b;--line:#dde5ee;--blue:#1269b0;--blue2:#0d4f86;--green:#087443;--greenbg:#dff7e9;--amber:#a45600;--amberbg:#fff1d6;--red:#b42318;--redbg:#ffebe9;--page:#f4f7fb}*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--page);font:15px Inter,ui-sans-serif,system-ui,sans-serif}.shell{max-width:1120px;margin:auto;padding:30px 20px 54px}.top{display:flex;justify-content:space-between;gap:18px;align-items:flex-start;margin-bottom:24px}h1{font-size:27px;letter-spacing:-.5px;margin:0 0 6px}.subtitle{margin:0;color:var(--muted)}.card{background:#fff;border:1px solid var(--line);border-radius:15px;padding:20px;margin:15px 0;box-shadow:0 2px 8px #18233b0a}.card h2{font-size:17px;margin:0 0 4px}.help{color:var(--muted);font-size:13px;margin:6px 0 16px}.status{border-radius:999px;padding:8px 12px;font-weight:700;font-size:13px;white-space:nowrap;background:#e9eef5;color:#46566d}.status.on{background:var(--greenbg);color:var(--green)}.status.off{background:var(--redbg);color:var(--red)}.grid{display:grid;grid-template-columns:1fr 1fr;gap:15px}.actions{display:flex;gap:9px;flex-wrap:wrap;align-items:center}button{appearance:none;border:0;border-radius:8px;background:var(--blue);color:#fff;padding:10px 13px;font-size:14px;font-weight:700;cursor:pointer}button:hover{background:var(--blue2)}button.secondary{background:#eaf0f7;color:#293a52}button.warning{background:#b66404}button.stop{background:#4d5d75}button:disabled{opacity:.45;cursor:not-allowed}.step{font-size:12px;color:var(--blue);font-weight:800;text-transform:uppercase;letter-spacing:.7px;margin-bottom:8px}.mode{display:flex;gap:8px;margin:12px 0 16px}.mode button.selected{box-shadow:inset 0 0 0 2px #fff,0 0 0 2px var(--blue)}.switch-row{display:flex;gap:12px;align-items:center;padding-top:13px;border-top:1px solid var(--line)}.switch-note{font-size:13px;color:var(--muted)}label{display:grid;gap:6px;color:#536176;font-size:13px;font-weight:700}input,textarea{width:125px;border:1px solid #b9c7d7;border-radius:8px;padding:9px;font:inherit;color:var(--ink)}.read-row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.result{position:relative;margin:0;background:#111b2f;color:#d9e9ff;border-radius:10px;padding:15px;min-height:88px;white-space:pre-wrap;overflow:auto;font:13px ui-monospace,SFMono-Regular,monospace}.copy{position:absolute;right:9px;top:9px;padding:6px 9px;font-size:12px}.stream-head{display:flex;justify-content:space-between;gap:12px;align-items:center}.counter{color:var(--muted);font-size:13px}.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:10px;margin-top:14px}table{border-collapse:collapse;width:100%;min-width:620px;text-align:left}th,td{padding:11px 13px;border-bottom:1px solid var(--line)}th{font-size:12px;color:#617089;background:#f8fafc;text-transform:uppercase;letter-spacing:.4px}td{font-size:14px}tr:last-child td{border-bottom:0}.epc{font-family:ui-monospace,SFMono-Regular,monospace;font-weight:700;color:#0c4f84}.empty{color:var(--muted);padding:22px;text-align:center}.notice{display:none;margin:14px 0 0;padding:11px 13px;border-radius:8px;background:var(--amberbg);color:var(--amber);font-size:13px}.notice.show{display:block}@media(max-width:720px){.top,.stream-head{flex-direction:column}.grid{grid-template-columns:1fr}.shell{padding:20px 13px}.status{white-space:normal}}
+  </style>
+</head>
+<body><main class="shell">
+  <header class="top">
+    <div>
+      <h1>RFID Hardware API Client Simulator</h1>
+      <p class="subtitle">Trình mô phỏng Frontend/Backend gọi API điều khiển phần cứng RFID (Demo Interface).</p>
+    </div>
+    <div id="status" class="status">Đang kết nối đầu đọc…</div>
+  </header>
+
+  <!-- Webmin Whitelist Connection Card -->
+  <section class="card">
+    <div class="step">Webmin Admin Client Simulation</div>
+    <h2>Mô phỏng Webmin Gọi API Khởi tạo phần cứng (Whitelist & dBm Power)</h2>
+    <p class="help">Client gửi danh sách Whitelist Hex ID và điều chỉnh công suất phát dBm xuống API Gateway.</p>
+    <div style="display:grid;gap:10px;margin-bottom:12px">
+      <label style="width:100%">Danh sách Hex ID được phép (Mỗi ID 1 dòng hoặc phân tách bởi dấu phẩy)
+        <textarea id="whitelistInput" style="width:100%;height:65px;font-family:monospace;font-size:12px">0600ff0901a101090315002600ff750895408102090415002600ff750895409102c0</textarea>
+      </label>
+    </div>
+    <div class="actions">
+      <button class="warning" onclick="connectWebminWhitelist()">POST /webmin/connect</button>
+    </div>
+    <div class="switch-row" style="margin-top:14px">
+      <label style="width:auto">Công suất Anten (dBm):
+        <input id="powerInput" type="number" min="0" max="30" value="15" style="width:90px">
+      </label>
+      <button onclick="setPower()">POST /webmin/power/{dbm}</button>
+      <span id="powerNote" class="switch-note">Công suất hiện tại: 15 dBm</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="step">Client Operational Controls</div>
+    <h2>Mô phỏng Client Điều khiển Chế độ & Quét</h2>
+    <p class="help">Mô phỏng Client gọi API /mode, /buzzer và /inventory.</p>
+    <div class="mode">
+      <button id="answer" onclick="setMode('answer')">GET /mode/answer</button>
+      <button id="active" class="warning" onclick="setMode('active')">GET /mode/active</button>
+    </div>
+    <div class="switch-row">
+      <button id="buzzerOn" onclick="buzzer('on')">GET /buzzer/on</button>
+      <button id="buzzerOff" class="secondary" onclick="buzzer('off')">GET /buzzer/off</button>
+      <span id="buzzerNote" class="switch-note">Còi hiện đang tắt.</span>
+    </div>
+    <div class="switch-row">
+      <button id="start" onclick="inventory('start')">GET /inventory/start</button>
+      <button id="stop" class="stop" onclick="inventory('stop')">GET /inventory/stop</button>
+      <span id="scanNote" class="switch-note">Chọn ActiveMode trước khi bắt đầu quét.</span>
+    </div>
+    <div class="switch-row">
+      <label style="width:auto">Bộ lọc thẻ:
+        <select id="filterModeSelect" style="border:1px solid #b9c7d7;border-radius:8px;padding:8px;font:inherit">
+          <option value="raw">RAW (Tắt Lọc - Phát 100%)</option>
+          <option value="duplicate">Duplicate Filter (Nhấc thẻ quẹt lại)</option>
+        </select>
+      </label>
+      <label style="width:auto">Thời gian nhấc thẻ (ms):
+        <input id="absenceTimeoutInput" type="number" min="100" max="60000" value="1500" style="width:90px">
+      </label>
+      <button onclick="setFilterConfig()">POST /filter</button>
+      <span id="filterNote" class="switch-note">Filter hiện tại: RAW</span>
+    </div>
+    <div id="notice" class="notice"></div>
+  </section>
+
+  <div class="grid">
+    <section class="card">
+      <div class="step">Client Direct Memory Read</div>
+      <h2>Mô phỏng Đọc Memory Thẻ</h2>
+      <p class="help">Client gửi GET /read/epc, /read/tid hoặc /read/user.</p>
+      <div class="read-row">
+        <label>Số word<input id="words" type="number" min="1" max="27" value="6"></label>
+        <label>Word pointer<input id="pointer" type="number" min="0" max="255" placeholder="Mặc định"></label>
+      </div>
+      <div class="actions" style="margin-top:15px">
+        <button onclick="readBank('tid')">GET /read/tid</button>
+        <button onclick="readBank('epc')">GET /read/epc</button>
+        <button onclick="readBank('user')">GET /read/user</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="step">Client Direct Memory Write</div>
+      <h2>Mô phỏng Ghi Memory Thẻ</h2>
+      <p class="help">Client gửi POST /write/epc hoặc /write/user kèm chuỗi Hex Data.</p>
+      <div style="display:grid;gap:10px;margin-bottom:12px">
+        <label style="width:100%">Chuỗi Hex Data cần ghi (ví dụ: E280689400005028A01228BB hoặc AABB00112233445566778899)
+          <input id="writeHexData" type="text" value="AABB00112233445566778899" style="width:100%;font-family:monospace;font-size:12px">
+        </label>
+      </div>
+      <div class="read-row">
+        <label>Word pointer<input id="writePointer" type="number" min="0" max="255" placeholder="Mặc định"></label>
+        <label>Access Password<input id="writePassword" type="text" value="00000000" style="width:100px;font-family:monospace"></label>
+      </div>
+      <div class="actions" style="margin-top:15px">
+        <button class="warning" onclick="writeBank('epc')">POST /write/epc</button>
+        <button class="warning" onclick="writeBank('user')">POST /write/user</button>
+      </div>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="step">Response Inspector</div>
+    <h2>Dữ liệu API Phản hồi</h2>
+    <p class="help">Nội dung JSON hex data trả về trực tiếp từ API Gateway.</p>
+    <div style="position:relative">
+      <button class="copy" onclick="copyResult()">Sao chép JSON</button>
+      <pre id="result" class="result">Chưa có thao tác gọi API.</pre>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="stream-head">
+      <div>
+        <div class="step">Client WebSocket Streaming</div>
+        <h2>Mô phỏng Client Nhận WebSocket Tag Stream</h2>
+        <p class="help">Client kết nối tới ws://.../ws/tags nhận mảng event EPC thẻ real-time.</p>
+      </div>
+      <div id="counter" class="counter">0 event</div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Thời gian</th><th>EPC</th><th>Antenna</th><th>RSSI thô</th></tr>
+        </thead>
+        <tbody id="tags">
+          <tr><td colspan="4" class="empty">Chưa mở quét liên tục. Bật ActiveMode và gọi /inventory/start.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+let latest='',events=[],socket;
+const $=s=>document.querySelector(s);
+function show(x){latest=JSON.stringify(x,null,2);$('#result').textContent=latest}
+function note(t){$('#notice').textContent=t;$('#notice').classList.add('show');setTimeout(()=>$('#notice').classList.remove('show'),5000)}
+
+async function request(path,body,method='POST'){
+  try{
+    const opts={method:method,headers:{'content-type':'application/json'}};
+    if(body && method!=='GET') opts.body=JSON.stringify(body);
+    const r=await fetch(path,opts);
+    const x=await r.json();
+    show(x);
+    if(!r.ok) note(x.detail?.error||x.detail||'Thao tác API không thành công.');
+    await refresh();
+    return x;
+  }catch(e){
+    note('Không kết nối được API Gateway.');
+    show({error:String(e)});
+  }
+}
+
+async function connectWebminWhitelist(){
+  const raw=$('#whitelistInput').value.trim();
+  if(!raw){note('Vui lòng nhập ít nhất 1 Hex ID');return}
+  let blocks=raw.split(/(?:\r?\n\s*\r?\n|;)+/).map(s=>s.trim()).filter(Boolean);
+  if(!blocks.length)blocks=[raw];
+  const body={whitelist:blocks.map((h,i)=>({hex_id:h,name:`Device ${i+1}`}))};
+  await request('/webmin/connect',body,'POST');
+}
+
+let powerInitialized=false;
+
+function setPower(){
+  const p=+$('#powerInput').value;
+  if(isNaN(p) || p<0 || p>30){
+    note('Công suất dBm phải nằm trong khoảng từ 0 đến 30.');
+    return;
+  }
+  request('/webmin/power/'+p,null,'POST');
+}
+
+let filterInitialized=false;
+
+async function setFilterConfig(){
+  const m=$('#filterModeSelect').value;
+  const t=+$('#absenceTimeoutInput').value||1500;
+  await request('/filter',{mode:m,absence_timeout_ms:t},'POST');
+}
+
+async function refresh(){
+  try{
+    const x=await (await fetch('/status')).json();
+    const on=x.connected;
+    $('#status').textContent=on?`Đã kết nối · ${x.mode} mode${x.inventory_running?' · đang quét':''}`:'Đầu đọc chưa kết nối';
+    $('#status').className='status '+(on?'on':'off');
+    $('#answer').classList.toggle('selected',x.mode==='answer');
+    $('#active').classList.toggle('selected',x.mode==='active');
+    $('#buzzerOn').classList.toggle('selected',x.buzzer);
+    $('#buzzerOn').disabled=!on||x.buzzer;
+    $('#buzzerOff').disabled=!on||!x.buzzer;
+    $('#buzzerNote').textContent=x.buzzer?'Còi đã bật; reader sẽ phát tiếng bíp khi có thao tác/thẻ.':'Còi hiện đang tắt.';
+    if(x.power_dbm!==undefined){
+      if(!powerInitialized){
+        $('#powerInput').value=x.power_dbm;
+        powerInitialized=true;
+      }
+      $('#powerNote').textContent=`Công suất hiện tại: ${x.power_dbm} dBm`;
+    }
+    $('#start').disabled=!on||x.mode!=='active'||x.inventory_running;
+    $('#stop').disabled=!on||!x.inventory_running;
+    $('#scanNote').textContent=x.inventory_running?'Reader đang quét liên tục.':'Chọn ActiveMode trước khi bắt đầu quét.';
+
+    try {
+      const f=await (await fetch('/filter')).json();
+      if(f && f.mode){
+        if(!filterInitialized){
+          $('#filterModeSelect').value=f.mode;
+          $('#absenceTimeoutInput').value=f.absence_timeout_ms||1500;
+          filterInitialized=true;
+        }
+        $('#filterNote').textContent=`Filter hiện tại: ${f.mode.toUpperCase()} (${f.absence_timeout_ms||1500}ms)`;
+      }
+    }catch(_){}
+  }catch(e){
+    $('#status').textContent='API Gateway không phản hồi';
+    $('#status').className='status off';
+  }
+}
+
+function setMode(m){request('/mode/'+m,null,'GET')}
+function buzzer(s){request('/buzzer/'+s,null,'GET')}
+function inventory(a){request('/inventory/'+a,null,'GET')}
+function readBank(bank){
+  const words=+$('#words').value;
+  const ptr=$('#pointer').value!==''?+$('#pointer').value:'';
+  let url=`/read/${bank}?words=${words}`;
+  if(ptr!=='') url+=`&word_pointer=${ptr}`;
+  request(url,null,'GET');
+}
+async function writeBank(bank){
+  const hexData=$('#writeHexData').value.trim();
+  if(!hexData){note('Vui lòng nhập chuỗi Hex Data cần ghi.');return}
+  const ptr=$('#writePointer').value!==''?+$('#writePointer').value:null;
+  const pwd=$('#writePassword').value.trim()||'00000000';
+  const body={hex_data:hexData,access_password:pwd};
+  if(ptr!==null)body.word_pointer=ptr;
+  await request(`/write/${bank}`,body,'POST');
+}
+function copyResult(){navigator.clipboard?.writeText(latest);note('Đã sao chép kết quả JSON.')}
+function render(){
+  const body=$('#tags');
+  $('#counter').textContent=`${events.length} event`;
+  body.innerHTML=events.length?events.map(e=>`<tr><td>${e.at}</td><td class="epc">${e.epc}</td><td>${e.antenna}</td><td>${e.rssi_raw}</td></tr>`).join(''):'<tr><td colspan="4" class="empty">Chưa nhận được thẻ.</td></tr>';
+}
+function connectWS(){
+  socket=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/ws/tags`);
+  socket.onmessage=e=>{
+    const x=JSON.parse(e.data);
+    if(x.type==='tag'){events.unshift(x);events=events.slice(0,100);render()}
+    else if(x.type==='stream_error')note('Stream error: '+x.error);
+  };
+  socket.onclose=()=>setTimeout(connectWS,1500);
+}
+refresh();
+connectWS();
+setInterval(refresh,1200);
+</script></body></html>

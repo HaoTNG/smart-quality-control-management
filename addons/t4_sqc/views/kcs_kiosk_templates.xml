@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+    <odoo>
+        <template id="kcs_kiosk_page" name="T4 SQC KCS Kiosk">
+            <html>
+                <head>
+                    <meta charset="utf-8"/>
+                    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+                    <title>SQC KCS</title>
+                    <link rel="preconnect" href="https://fonts.googleapis.com"/>
+                    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous"/>
+                    <link rel="stylesheet"
+                          href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&amp;family=Inter:wght@400;500;600;700&amp;display=swap"/>
+                    <t t-call-assets="web.assets_frontend" t-js="true"/>
+                </head>
+                <body class="t4-sqc-kiosk-body">
+                    <div id="t4-sqc-kiosk-root"
+                        t-att-data-kiosk-uuid="kiosk_uuid">
+                        <div class="t4-sqc-kiosk-loading">Đang tải màn hình KCS...</div>
+                    </div>
+                </body>
+            </html>
+        </template>
+    </odoo>

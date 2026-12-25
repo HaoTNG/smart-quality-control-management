@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_sqc_defect_category_list" model="ir.ui.view">
+        <field name="name">sqc.defect.category.list</field>
+        <field name="model">sqc.defect.category</field>
+        <field name="arch" type="xml">
+            <list decoration-muted="not active">
+                <field name="sequence" widget="handle"/>
+                <field name="code" readonly="1"/>
+                <field name="name"/>
+                <field name="parent_id" optional="show"/>
+                <field name="active" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_sqc_defect_category_search" model="ir.ui.view">
+        <field name="name">sqc.defect.category.search</field>
+        <field name="model">sqc.defect.category</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name" string="Category lỗi"/>
+                <field name="code"/>
+                <field name="parent_id"/>
+                <filter string="Đang sử dụng" name="active" domain="[('active', '=', True)]"/>
+                <filter string="Đã lưu trữ" name="inactive" domain="[('active', '=', False)]"/>
+                <filter string="Category gốc" name="root_only" domain="[('parent_id', '=', False)]"/>
+                <group>
+                    <filter string="Category cha" name="group_parent" context="{'group_by': 'parent_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_sqc_defect_category_form" model="ir.ui.view">
+        <field name="name">sqc.defect.category.form</field>
+        <field name="model">sqc.defect.category</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name" placeholder="VD: Ngoại quan"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="code" readonly="1"/>
+                            <field name="parent_id"/>
+                        </group>
+                        <group>
+                            <field name="sequence"/>
+                            <field name="active"/>
+                        </group>
+                    </group>
+                    <field name="description" placeholder="Mô tả..."/>
+                    <notebook>
+                        <page string="Category con">
+                            <field name="child_ids">
+                                <list>
+                                    <field name="code"/>
+                                    <field name="name"/>
+                                    <field name="active"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Lỗi">
+                            <field name="defect_type_ids">
+                                <list>
+                                    <field name="code"/>
+                                    <field name="name"/>
+                                    <field name="severity_id" widget="badge"/>
+                                    <field name="active"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_sqc_defect_category" model="ir.actions.act_window">
+        <field name="name">Category lỗi</field>
+        <field name="res_model">sqc.defect.category</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_sqc_defect_category_search"/>
+        <field name="context">{'search_default_active': 1}</field>
+    </record>
+</odoo>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <record id="default_epc_header_96" model="t4.sqc.epc.header">
+            <field name="name">Chuẩn EPC 96-bit (Mặc định)</field>
+            <field name="header_value">48</field>
+            <field name="company_bits">12</field>
+            <field name="factory_bits">5</field>
+            <field name="line_bits">7</field>
+            <field name="sku_bits">26</field>
+            <field name="serial_bits">38</field>
+            <field name="is_default">True</field>
+            <field name="active">True</field>
+            <field name="note">Cấu hình chuẩn EPC Gen2 96-bit: Header 8 bits (0x30), Company 12 bits (1-4095), Factory 5 bits (0-31), Line 7 bits (0-127), SKU 26 bits (product.product.id), Serial 38 bits (stock.lot.id).</field>
+        </record>
+    </data>
+</odoo>

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<odoo>
+    <record id="module_category_sqc" model="ir.module.category">
+        <field name="name">Hệ thống SQC</field>
+        <field name="description">Quản lý danh mục lỗi SQC</field>
+        <field name="sequence">20</field>
+    </record>
+
+    <record id="group_sqc_qa_manager" model="res.groups">
+        <field name="name">Trưởng phòng QA</field>
+        <field name="implied_ids" eval="[(4, ref('base.group_user'))]"/>
+        <!-- Gán sẵn user Administrator để đảm bảo luôn có ít nhất một người
+             truy cập được ngay sau khi cài module -->
+        <field name="user_ids" eval="[(4, ref('base.user_admin'))]"/>
+    </record>
+
+
+        <!-- Category / Ứng dụng -->
+        <record id="module_category_t4_sqc" model="ir.module.category">
+            <field name="name">SQC</field>
+            <field name="description">Quản lý chất lượng sản phẩm</field>
+            <field name="sequence">60</field>
+        </record>
+
+        <!-- Privilege -->
+        <record id="privilege_t4_sqc" model="res.groups.privilege">
+            <field name="name">SQC</field>
+            <field name="category_id" ref="t4_sqc.module_category_t4_sqc"/>
+            <field name="sequence">10</field>
+        </record>
+
+        <!-- SQC User -->
+        <record id="group_t4_sqc_user" model="res.groups">
+            <field name="name">SQC User</field>
+            <field name="sequence">10</field>
+            <field name="privilege_id" ref="t4_sqc.privilege_t4_sqc"/>
+            <field name="user_ids" eval="[(4, ref('base.user_admin'))]"/>
+            <field name="comment">
+                Nhân viên sử dụng chức năng KCS/SQC
+            </field>
+        </record>
+
+        <!-- SQC Manager -->
+        <record id="group_t4_sqc_manager" model="res.groups">
+            <field name="name">SQC Manager</field>
+            <field name="sequence">20</field>
+            <field name="privilege_id" ref="t4_sqc.privilege_t4_sqc"/>
+
+            <!-- Manager tự động có quyền của User -->
+            <field name="implied_ids"
+                eval="[(4, ref('t4_sqc.group_t4_sqc_user'))]"/>
+
+            <field name="comment">
+                Quản lý toàn bộ dữ liệu và nghiệp vụ SQC
+            </field>
+        </record>
+
+    </odoo>

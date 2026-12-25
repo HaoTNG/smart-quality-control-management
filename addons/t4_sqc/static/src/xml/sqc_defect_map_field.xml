@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="t4_sqc.SqcDefectMap">
+        <div class="sqc-defect-map">
+            <div class="sqc-defect-map-hint" t-if="!hasAnyDefect">
+                Không có lỗi nào được đánh dấu trên ảnh cho lượt KCS này.
+            </div>
+            <t t-else="">
+            <div class="sqc-defect-map-focus" t-if="focusLabel">
+                Đang xem lỗi: <b t-esc="focusLabel"/>
+            </div>
+            <div class="sqc-defect-map-panels">
+                <div class="sqc-defect-map-panel">
+                    <div class="sqc-defect-map-title">Mặt trước</div>
+                    <div class="sqc-defect-map-photo">
+                        <img t-att-src="imageUrl('document_image_front')" alt="Mặt trước"/>
+                        <t t-foreach="frontPoints" t-as="point" t-key="point_index">
+                            <span t-attf-class="sqc-defect-pin #{point.dim ? 'is-dim' : ''}"
+                                  t-att-style="'left:' + point.x + '%; top:' + point.y + '%;'"
+                                  t-att-title="point.label">×</span>
+                        </t>
+                    </div>
+                </div>
+                <div class="sqc-defect-map-panel">
+                    <div class="sqc-defect-map-title">Mặt sau</div>
+                    <div class="sqc-defect-map-photo">
+                        <img t-att-src="imageUrl('document_image_back')" alt="Mặt sau"/>
+                        <t t-foreach="backPoints" t-as="point" t-key="point_index">
+                            <span t-attf-class="sqc-defect-pin #{point.dim ? 'is-dim' : ''}"
+                                  t-att-style="'left:' + point.x + '%; top:' + point.y + '%;'"
+                                  t-att-title="point.label">×</span>
+                        </t>
+                    </div>
+                </div>
+            </div>
+            </t>
+        </div>
+    </t>
+</templates>

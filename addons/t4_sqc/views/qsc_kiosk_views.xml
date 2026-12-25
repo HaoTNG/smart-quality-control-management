@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_t4_sqc_kiosk_list" model="ir.ui.view">
+        <field name="name">t4.sqc.kiosk.list</field>
+        <field name="model">t4.sqc.kiosk</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="uuid"/>
+                <field name="factory_id"/>
+                <field name="line_id"/>
+                <field name="location"/>
+                <field name="plan_id"/>
+                <field name="active" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_t4_sqc_kiosk_form" model="ir.ui.view">
+        <field name="name">t4.sqc.kiosk.form</field>
+        <field name="model">t4.sqc.kiosk</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_open_kiosk"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-external-link">
+                            <div class="o_stat_info">
+                                <span class="o_stat_text">Mở Kiosk</span>
+                            </div>
+                        </button>
+                    </div>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name"/></h1>
+                    </div>
+                    <group>
+                        <group string="Thiết bị">
+                            <field name="uuid" readonly="1"/>
+                            <field name="url" widget="url" readonly="1"/>
+                            <field name="active"/>
+                        </group>
+                        <group string="Vị trí">
+                            <field name="factory_id" domain="[('workcenter_type', '=', 'factory')]"/>
+                            <field name="line_id" domain="[('workcenter_type', '=', 'line'), ('parent_id', '=?', factory_id)]"/>
+                            <field name="location"/>
+                        </group>
+                    </group>
+                    <group string="Kế hoạch KCS">
+                        <field name="plan_id"/>
+                    </group>
+                    <div class="alert alert-info" role="alert">
+                        UUID được sinh tự động khi tạo thiết bị. Kiosk dùng UUID
+                        để lấy Chuyền, Nhà xưởng, Vị trí, Kế hoạch KCS, Sản phẩm,
+                        Variant, Tài liệu và Quy trình KCS.
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_t4_sqc_kiosk" model="ir.actions.act_window">
+        <field name="name">Thiết bị Kiosk KCS</field>
+        <field name="res_model">t4.sqc.kiosk</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="view_t4_sqc_kiosk_employee_list" model="ir.ui.view">
+        <field name="name">t4.sqc.kiosk.employee.list</field>
+        <field name="model">t4.sqc.kiosk.employee</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="employee_id"/>
+                <field name="code"/>
+                <field name="face_code"/>
+                <field name="active" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_t4_sqc_kiosk_employee_form" model="ir.ui.view">
+        <field name="name">t4.sqc.kiosk.employee.form</field>
+        <field name="model">t4.sqc.kiosk.employee</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <div class="oe_title">
+                        <label for="employee_id"/>
+                        <h1><field name="employee_id"/></h1>
+                    </div>
+                    <group>
+                        <field name="code"/>
+                        <field name="face_code"/>
+                        <field name="password" password="True"/>
+                        <field name="active"/>
+                    </group>
+                    <div class="alert alert-warning" role="alert">
+                        Đây là tài khoản đăng nhập riêng cho màn hình Kiosk KCS.
+                        Nhân viên phải được liên kết với Người dùng Odoo.
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_t4_sqc_kiosk_employee" model="ir.actions.act_window">
+        <field name="name">Nhân viên Kiosk KCS</field>
+        <field name="res_model">t4.sqc.kiosk.employee</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <menuitem id="menu_t4_sqc_kiosk"
+              name="Kiosk KCS"
+              parent="menu_sqc_configuration"
+              sequence="40"
+              groups="t4_sqc.group_t4_sqc_manager"/>
+
+    <menuitem id="menu_t4_sqc_kiosk_device"
+              name="Thiết bị Kiosk"
+              parent="menu_t4_sqc_kiosk"
+              action="action_t4_sqc_kiosk"
+              sequence="10"
+              groups="t4_sqc.group_t4_sqc_manager"/>
+
+    <menuitem id="menu_t4_sqc_kiosk_employee"
+              name="Nhân viên Kiosk"
+              parent="menu_t4_sqc_kiosk"
+              action="action_t4_sqc_kiosk_employee"
+              sequence="20"
+              groups="t4_sqc.group_t4_sqc_manager"/>
+</odoo>

@@ -1,0 +1,855 @@
+<?xml version="1.0" encoding="utf-8"?>
+    <odoo>
+
+        <!-- ========================================================= -->
+        <!-- RESULT LIST VIEW                                          -->
+        <!-- ========================================================= -->
+
+        <record id="view_t4_sqc_result_list" model="ir.ui.view">
+            <field name="name">t4.sqc.result.list</field>
+            <field name="model">t4.sqc.result</field>
+            <field name="arch" type="xml">
+                <list js_class="sqc_result_list"
+                    create="0"
+                    decoration-danger="overall_result == 'fail'"
+                    decoration-success="overall_result in ('pass', 'repaired')"
+                    decoration-info="overall_result == 'in_progress'"
+                    decoration-muted="overall_result == 'unrepairable'">
+
+                    <field name="name"/>
+                    <field name="serial_number"/>
+                    <field name="plan_id"/>
+                    <field name="product_tmpl_id"/>
+                    <field name="product_id" optional="hide"/>
+                    <field name="inspector_id" widget="many2one_avatar_user"/>
+                    <field name="start_time" string="Bắt đầu" optional="show"/>
+                    <field name="end_time" string="Kết thúc" optional="hide"/>
+                    <field name="duration" string="Thời gian KCS" optional="show"/>
+                    <field name="overall_result" widget="badge"
+                            decoration-info="overall_result == 'in_progress'"
+                            decoration-success="overall_result == 'pass'"
+                            decoration-danger="overall_result == 'fail'"
+                            decoration-warning="overall_result == 'repaired'"
+                            decoration-muted="overall_result == 'unrepairable'"/>
+
+                </list>
+            </field>
+        </record>
+
+
+        <!-- ========================================================= -->
+        <!-- RESULT SEARCH VIEW                                        -->
+        <!-- ========================================================= -->
+
+        <record id="view_t4_sqc_result_search" model="ir.ui.view">
+            <field name="name">t4.sqc.result.search</field>
+            <field name="model">t4.sqc.result</field>
+            <field name="arch" type="xml">
+                <search>
+                    <field name="name" string="Kết quả KCS"/>
+                    <field name="serial_number"/>
+                    <field name="plan_id"/>
+                    <field name="product_tmpl_id"/>
+                    <field name="inspector_id"/>
+                    <filter string="Đang KCS" name="in_progress" domain="[('overall_result', '=', 'in_progress')]"/>
+                    <filter string="Đạt (OK)" name="pass" domain="[('overall_result', '=', 'pass')]"/>
+                    <filter string="Không đạt (FAILED)" name="fail" domain="[('overall_result', '=', 'fail')]"/>
+                    <filter string="Đã sửa chữa" name="repaired" domain="[('overall_result', '=', 'repaired')]"/>
+                    <filter string="Không thể sửa" name="unrepairable" domain="[('overall_result', '=', 'unrepairable')]"/>
+                    <separator/>
+                    <filter string="Hôm nay" name="today" domain="[('inspect_time', '&gt;=', context_today().strftime('%Y-%m-%d')), ('inspect_time', '&lt;', (context_today() + datetime.timedelta(days=1)).strftime('%Y-%m-%d'))]"/>
+                    <filter string="Tuần này" name="this_week" date="inspect_time"/>
+                    <group>
+                        <filter string="Kết quả" name="group_result" context="{'group_by': 'overall_result'}"/>
+                        <filter string="Kế hoạch" name="group_plan" context="{'group_by': 'plan_id'}"/>
+                        <filter string="Sản phẩm" name="group_product" context="{'group_by': 'product_tmpl_id'}"/>
+                        <filter string="Nhân viên KCS" name="group_inspector" context="{'group_by': 'inspector_id'}"/>
+                        <filter string="Ngày kiểm tra" name="group_date" context="{'group_by': 'inspect_time:day'}"/>
+                    </group>
+                </search>
+            </field>
+        </record>
+
+
+        <!-- ========================================================= -->
+        <!-- RESULT PIVOT / GRAPH VIEW                                 -->
+        <!-- ========================================================= -->
+
+        <record id="view_t4_sqc_result_pivot" model="ir.ui.view">
+            <field name="name">t4.sqc.result.pivot</field>
+            <field name="model">t4.sqc.result</field>
+            <field name="arch" type="xml">
+                <pivot>
+                    <field name="product_tmpl_id" type="row"/>
+                    <field name="overall_result" type="col"/>
+                </pivot>
+            </field>
+        </record>
+
+        <record id="view_t4_sqc_result_graph" model="ir.ui.view">
+            <field name="name">t4.sqc.result.graph</field>
+            <field name="model">t4.sqc.result</field>
+            <field name="arch" type="xml">
+                <graph type="bar" stacked="True">
+                    <field name="inspect_time" type="row" interval="day"/>
+                    <field name="overall_result" type="col"/>
+                </graph>
+            </field>
+        </record>
+
+
+        <!-- ========================================================= -->
+        <!-- RESULT FORM VIEW                                          -->
+        <!-- ========================================================= -->
+
+        <record id="view_t4_sqc_result_form" model="ir.ui.view">
+            <field name="name">t4.sqc.result.form</field>
+            <field name="model">t4.sqc.result</field>
+            <field name="arch" type="xml">
+
+                <form create="0">
+
+                    <header>
+                        <button name="action_open_repair_form"
+                                type="object"
+                                string="Sửa chữa"
+                                class="btn-primary"
+                                icon="fa-wrench"
+                                invisible="overall_result not in ('fail', 'repaired', 'unrepairable')"/>
+                        <field name="overall_result" widget="statusbar"
+                            statusbar_visible="in_progress,pass,fail,repaired,unrepairable"/>
+                    </header>
+
+                    <sheet>
+                        <div class="oe_button_box" name="button_box">
+                            <button name="action_view_history"
+                                    type="object"
+                                    class="oe_stat_button"
+                                    icon="fa-history"
+                                    invisible="not serial_number">
+                                <field name="history_count" widget="statinfo" string="Lịch sử KCS"/>
+                            </button>
+                            <button name="action_view_repairs"
+                                    type="object"
+                                    class="oe_stat_button"
+                                    icon="fa-wrench"
+                                    invisible="is_repair or repair_count == 0">
+                                <field name="repair_count" widget="statinfo" string="Phiếu sửa chữa"/>
+                            </button>
+                        </div>
+
+                        <field name="is_repair" invisible="1"/>
+
+                        <widget name="web_ribbon" title="ĐANG KCS"
+                                bg_color="text-bg-info"
+                                invisible="overall_result != 'in_progress'"/>
+                        <widget name="web_ribbon" title="FAILED"
+                                bg_color="text-bg-danger"
+                                invisible="overall_result != 'fail'"/>
+                        <widget name="web_ribbon" title="PASSED"
+                                bg_color="text-bg-success"
+                                invisible="overall_result != 'pass'"/>
+                        <widget name="web_ribbon" title="ĐÃ SỬA CHỮA"
+                                bg_color="text-bg-success"
+                                invisible="overall_result != 'repaired'"/>
+                        <widget name="web_ribbon" title="KHÔNG THỂ SỬA"
+                                bg_color="text-bg-secondary"
+                                invisible="overall_result != 'unrepairable'"/>
+
+                        <div class="oe_title">
+                            <label for="name"/>
+                            <h1>
+                                <field name="name"/>
+                            </h1>
+                        </div>
+
+                        <group>
+
+                            <group string="Thông tin Barcode &amp; Sản phẩm">
+                                <field name="serial_number" readonly="1" class="fw-bold fs-5 text-primary"/>
+                                <field name="lot_id" invisible="1" readonly="1"/>
+                                <field name="plan_id" readonly="1"/>
+                                <field name="product_tmpl_id" readonly="1"/>
+                                <field name="product_id" readonly="1" invisible="not product_id"/>
+                                <field name="previous_result_id" readonly="1" invisible="not previous_result_id"/>
+                            </group>
+
+                            <group string="Thời gian &amp; Kết quả KCS">
+                                <field name="inspector_id" widget="many2one_avatar_user"/>
+                                <field name="start_time" readonly="1"/>
+                                <field name="end_time" readonly="1"/>
+                                <field name="duration" readonly="1" class="fw-bold text-primary"/>
+                                <!-- <field name="overall_result" widget="badge"
+                                        decoration-info="overall_result == 'in_progress'"
+                                        decoration-success="overall_result == 'pass'"
+                                        decoration-danger="overall_result == 'fail'"
+                                        decoration-warning="overall_result == 'repaired'"
+                                        decoration-muted="overall_result == 'unrepairable'"/> -->
+                            </group>
+
+                        </group>
+
+                        <notebook>
+
+                            <page string="Ảnh đánh dấu lỗi" name="defect_map">
+
+                                <field name="defect_line_ids" widget="sqc_defect_map" nolabel="1">
+                                    <list>
+                                        <field name="is_defect" column_invisible="1"/>
+                                        <field name="defect_label" column_invisible="1"/>
+                                        <field name="location_points" column_invisible="1"/>
+                                    </list>
+                                </field>
+
+                            </page>
+                            <page string="Lỗi ghi nhận" name="defects">
+
+                                <field name="defect_line_ids">
+
+                                    <list editable="bottom"
+                                        create="0"
+                                        decoration-danger="is_defect == True"
+                                        decoration-muted="is_defect == False">
+
+                                        <field name="is_defect" string="Có lỗi" class="sqc-defect-checkbox"/>
+
+                                        <field name="defect_id"/>
+
+                                        <field name="severity_id" widget="badge"/>
+
+                                        <field name="location"/>
+
+                                        <field name="note"/>
+
+                                        <button name="action_view_detail"
+                                                type="object"
+                                                string="View"
+                                                icon="fa-eye"
+                                                class="btn-secondary"
+                                                title="Xem tài liệu tiêu chí KCS"/>
+
+                                    </list>
+
+                                </field>
+
+                            </page>
+
+                            <page string="Lịch sử KCS" name="history" invisible="not serial_number">
+
+                                <field name="history_result_ids" readonly="1">
+
+                                    <list decoration-danger="overall_result == 'fail' and not is_repair"
+                                        decoration-success="overall_result in ('pass', 'repaired') and not is_repair"
+                                        decoration-warning="is_repair == True and repair_state != 'done'"
+                                        decoration-info="is_repair == True and repair_state == 'done'">
+
+                                        <field name="name" string="Mã phiếu"/>
+
+                                        <field name="is_repair" string="Loại phiếu" widget="badge"
+                                            decoration-info="is_repair == True"
+                                            decoration-primary="is_repair == False"/>
+
+                                        <field name="inspect_time" string="Thời gian kiểm tra"/>
+
+                                        <field name="inspector_id" string="Người thực hiện" widget="many2one_avatar_user"/>
+
+                                        <field name="overall_result" string="Kết quả KCS" widget="badge"
+                                            decoration-info="overall_result == 'in_progress'"
+                                            decoration-success="overall_result == 'pass'"
+                                            decoration-danger="overall_result == 'fail'"
+                                            decoration-warning="overall_result == 'repaired'"
+                                            decoration-muted="overall_result == 'unrepairable'"/>
+
+                                        <field name="duration" string="Thời gian KCS"/>
+
+                                        <button name="action_open_history_detail_popup"
+                                                type="object"
+                                                string="Xem chi tiết lỗi"
+                                                icon="fa-eye"
+                                                class="btn-primary btn-sm"/>
+
+                                    </list>
+
+                                </field>
+
+                            </page>
+
+                        </notebook>
+
+                    </sheet>
+
+                    <chatter/>
+
+                </form>
+
+            </field>
+        </record>
+
+
+        <!-- ========================================================= -->
+        <!-- RESULT ACTION                                             -->
+        <!-- ========================================================= -->
+
+        <record id="action_t4_sqc_result" model="ir.actions.act_window">
+            <field name="name">Kết quả KCS</field>
+            <field name="res_model">t4.sqc.result</field>
+            <field name="view_mode">list,form,pivot,graph</field>
+            <field name="domain">[('is_repair', '=', False)]</field>
+            <field name="context">{'default_is_repair': False, 'create': False}</field>
+            <field name="search_view_id" ref="view_t4_sqc_result_search"/>
+            <field name="help" type="html">
+                <p class="o_view_nocontent_smiling_face">
+                    Chưa có Kết quả KCS nào
+                </p>
+            </field>
+        </record>
+
+        <record id="action_t4_sqc_result_list_view" model="ir.actions.act_window.view">
+            <field name="sequence" eval="1"/>
+            <field name="view_mode">list</field>
+            <field name="view_id" ref="view_t4_sqc_result_list"/>
+            <field name="act_window_id" ref="action_t4_sqc_result"/>
+        </record>
+
+        <record id="action_t4_sqc_result_form_view" model="ir.actions.act_window.view">
+            <field name="sequence" eval="2"/>
+            <field name="view_mode">form</field>
+            <field name="view_id" ref="view_t4_sqc_result_form"/>
+            <field name="act_window_id" ref="action_t4_sqc_result"/>
+        </record>
+
+        <!-- ========================================================= -->
+        <!-- RESULT HISTORY LIST VIEW                                  -->
+        <!-- ========================================================= -->
+
+        <record id="view_t4_sqc_result_history_list" model="ir.ui.view">
+            <field name="name">t4.sqc.result.history.list</field>
+            <field name="model">t4.sqc.result</field>
+            <field name="arch" type="xml">
+                <list create="0" delete="0" edit="0"
+                    decoration-danger="overall_result == 'fail'"
+                    decoration-success="overall_result in ('pass', 'repaired')"
+                    decoration-info="overall_result == 'in_progress'"
+                    decoration-muted="overall_result == 'unrepairable'">
+                    <field name="name" string="Mã phiếu KCS"/>
+                    <field name="serial_number" string="Serial / Barcode"/>
+                    <field name="inspect_time" string="Thời gian kiểm tra"/>
+                    <field name="plan_id" string="Kế hoạch KCS"/>
+                    <field name="product_tmpl_id" string="Sản phẩm"/>
+                    <field name="product_id" string="Biến thể" optional="hide"/>
+                    <field name="inspector_id" widget="many2one_avatar_user" string="Nhân viên KCS"/>
+                    <field name="duration" string="Thời gian KCS" optional="show"/>
+                    <field name="overall_result" widget="badge" string="Kết quả KCS"
+                        decoration-info="overall_result == 'in_progress'"
+                        decoration-success="overall_result == 'pass'"
+                        decoration-danger="overall_result == 'fail'"
+                        decoration-warning="overall_result == 'repaired'"
+                        decoration-muted="overall_result == 'unrepairable'"/>
+                    <button name="action_open_history_detail_popup"
+                            type="object"
+                            string="Xem chi tiết lỗi"
+                            icon="fa-eye"
+                            class="btn-primary btn-sm"/>
+                </list>
+            </field>
+        </record>
+
+        <!-- ========================================================= -->
+        <!-- RESULT HISTORY DETAIL POPUP FORM VIEW                     -->
+        <!-- ========================================================= -->
+
+        <record id="view_t4_sqc_result_history_popup" model="ir.ui.view">
+            <field name="name">t4.sqc.result.history.popup</field>
+            <field name="model">t4.sqc.result</field>
+            <field name="arch" type="xml">
+                <form create="0" edit="0" delete="0">
+                    <sheet>
+                        <widget name="web_ribbon" title="FAILED"
+                                bg_color="text-bg-danger"
+                                invisible="overall_result != 'fail'"/>
+                        <widget name="web_ribbon" title="PASSED (OK)"
+                                bg_color="text-bg-success"
+                                invisible="overall_result != 'pass'"/>
+                        <widget name="web_ribbon" title="ĐÃ SỬA CHỮA"
+                                bg_color="text-bg-success"
+                                invisible="overall_result != 'repaired'"/>
+                        <widget name="web_ribbon" title="KHÔNG THỂ SỬA"
+                                bg_color="text-bg-secondary"
+                                invisible="overall_result != 'unrepairable'"/>
+                        <widget name="web_ribbon" title="ĐANG KCS"
+                                bg_color="text-bg-info"
+                                invisible="overall_result != 'in_progress'"/>
+
+                        <div class="oe_title">
+                            <span class="text-muted fs-6">Chi tiết lần kiểm tra KCS:</span>
+                            <h2>
+                                <field name="name" readonly="1" class="text-primary"/>
+                            </h2>
+                        </div>
+
+                        <group>
+                            <group string="Thông tin Barcode &amp; Sản phẩm">
+                                <field name="serial_number" readonly="1" class="fw-bold fs-5 text-primary"/>
+                                <field name="plan_id" readonly="1"/>
+                                <field name="product_tmpl_id" readonly="1"/>
+                                <field name="product_id" readonly="1" invisible="not product_id"/>
+                            </group>
+                            <group string="Thông tin kiểm tra">
+                                <field name="inspector_id" readonly="1" widget="many2one_avatar_user"/>
+                                <field name="inspect_time" readonly="1"/>
+                                <field name="duration" readonly="1"/>
+                                <field name="overall_result" readonly="1" widget="badge"
+                                    decoration-info="overall_result == 'in_progress'"
+                                    decoration-success="overall_result == 'pass'"
+                                    decoration-danger="overall_result == 'fail'"
+                                    decoration-warning="overall_result == 'repaired'"
+                                    decoration-muted="overall_result == 'unrepairable'"/>
+                            </group>
+                        </group>
+
+                        <div class="alert alert-info py-2 px-3 my-2 d-flex justify-content-between align-items-center" role="alert">
+                            <div>
+                                <i class="fa fa-info-circle me-1"/>
+                                <span>Tổng số tiêu chí kiểm tra: <b><field name="total_criteria_count" readonly="1"/></b></span>
+                            </div>
+                            <div>
+                                <span class="badge text-bg-danger me-2">Số lỗi: <field name="defect_count" readonly="1"/></span>
+                                <span class="badge text-bg-success">Đã sửa: <field name="repaired_count" readonly="1"/></span>
+                            </div>
+                        </div>
+
+                        <separator string="Danh sách tất cả lỗi cần KCS &amp; Trạng thái lỗi"/>
+
+                        <field name="defect_line_ids" readonly="1">
+                            <list create="0" delete="0" edit="0"
+                                decoration-danger="is_defect == True and not is_repaired and not is_unrepairable"
+                                decoration-success="is_defect == False or is_repaired == True"
+                                decoration-muted="is_unrepairable == True">
+                                <field name="is_defect" column_invisible="True"/>
+                                <field name="is_repaired" column_invisible="True"/>
+                                <field name="is_unrepairable" column_invisible="True"/>
+
+                                <field name="defect_id" string="Mã lỗi / Tiêu chí KCS"/>
+                                <field name="severity_id" widget="badge" string="Mức độ"/>
+                                <field name="location" string="Vị trí"/>
+                                <field name="note" string="Tiêu chuẩn KCS / Hướng dẫn"/>
+
+                                <field name="defect_error_status"
+                                    widget="badge"
+                                    string="Ghi nhận lỗi"
+                                    decoration-danger="defect_error_status == 'defect'"
+                                    decoration-success="defect_error_status == 'ok'"/>
+
+                                <field name="repair_status_display"
+                                    widget="badge"
+                                    string="Trạng thái sửa chữa"
+                                    decoration-muted="repair_status_display == 'none'"
+                                    decoration-warning="repair_status_display == 'pending'"
+                                    decoration-success="repair_status_display == 'repaired'"
+                                    decoration-danger="repair_status_display == 'unrepairable'"/>
+
+                                <field name="repair_note" string="Ghi chú sửa chữa" optional="show"/>
+                            </list>
+                        </field>
+                    </sheet>
+                    <footer>
+                        <button string="Đóng" class="btn-secondary" special="cancel"/>
+                    </footer>
+                </form>
+            </field>
+        </record>
+
+
+        <!-- ========================================================= -->
+        <!-- REPAIR LIST VIEW                                          -->
+        <!-- ========================================================= -->
+
+        <record id="view_t4_sqc_repair_list" model="ir.ui.view">
+            <field name="name">t4.sqc.repair.list</field>
+            <field name="model">t4.sqc.result</field>
+            <field name="arch" type="xml">
+                <list js_class="sqc_repair_list"
+                    create="0"
+                    decoration-danger="overall_result == 'fail'"
+                    decoration-success="overall_result == 'repaired'"
+                    decoration-muted="overall_result == 'unrepairable'">
+
+                    <field name="name" string="Mã phiếu KCS"/>
+                    <field name="serial_number"/>
+                    <field name="plan_id"/>
+                    <field name="product_tmpl_id"/>
+                    <field name="product_id" optional="hide"/>
+                    <field name="inspector_id" string="Nhân viên KCS" widget="many2one_avatar_user"/>
+                    <field name="repairer_id" string="Người sửa chữa" widget="many2one_avatar_user"/>
+                    <field name="repair_time" string="Thời gian sửa" optional="show"/>
+                    <field name="overall_result" string="Trạng thái" widget="badge"
+                        decoration-danger="overall_result == 'fail'"
+                        decoration-success="overall_result == 'repaired'"
+                        decoration-muted="overall_result == 'unrepairable'"/>
+
+                </list>
+            </field>
+        </record>
+
+
+        <!-- ========================================================= -->
+        <!-- REPAIR SEARCH VIEW                                        -->
+        <!-- ========================================================= -->
+
+        <record id="view_t4_sqc_repair_search" model="ir.ui.view">
+            <field name="name">t4.sqc.repair.search</field>
+            <field name="model">t4.sqc.result</field>
+            <field name="arch" type="xml">
+                <search>
+                    <field name="name" string="Mã phiếu KCS"/>
+                    <field name="serial_number"/>
+                    <field name="plan_id"/>
+                    <field name="product_tmpl_id"/>
+                    <field name="repairer_id"/>
+                    <filter string="Cần sửa chữa (FAILED)" name="filter_fail" domain="[('overall_result', '=', 'fail')]"/>
+                    <filter string="Đã sửa chữa" name="filter_repaired" domain="[('overall_result', '=', 'repaired')]"/>
+                    <filter string="Không thể sửa" name="filter_unrepairable" domain="[('overall_result', '=', 'unrepairable')]"/>
+                    <separator/>
+                    <group>
+                        <filter string="Trạng thái" name="group_overall_result" context="{'group_by': 'overall_result'}"/>
+                        <filter string="Người sửa chữa" name="group_repairer" context="{'group_by': 'repairer_id'}"/>
+                        <filter string="Sản phẩm" name="group_product" context="{'group_by': 'product_tmpl_id'}"/>
+                        <filter string="Kế hoạch KCS" name="group_plan" context="{'group_by': 'plan_id'}"/>
+                    </group>
+                </search>
+            </field>
+        </record>
+
+
+        <!-- ========================================================= -->
+        <!-- REPAIR FORM VIEW                                          -->
+        <!-- ========================================================= -->
+
+        <record id="view_t4_sqc_repair_form" model="ir.ui.view">
+            <field name="name">t4.sqc.repair.form</field>
+            <field name="model">t4.sqc.result</field>
+            <field name="arch" type="xml">
+                <form>
+                    <header>
+                        <button name="action_open_result_form"
+                                type="object"
+                                string="Xem phiếu kiểm tra"
+                                class="btn-secondary"
+                                icon="fa-arrow-left"/>
+                        <button name="action_complete_repair"
+                                type="object"
+                                string="Hoàn tất sửa chữa"
+                                class="btn-primary"
+                                icon="fa-check"
+                                invisible="overall_result in ('repaired', 'unrepairable')"/>
+                        <field name="overall_result" widget="statusbar"
+                            statusbar_visible="fail,repaired,unrepairable"/>
+                    </header>
+
+                    <sheet>
+                        <div class="oe_button_box" name="button_box">
+                            <button name="action_view_history"
+                                    type="object"
+                                    class="oe_stat_button"
+                                    icon="fa-history"
+                                    invisible="not serial_number">
+                                <field name="history_count" widget="statinfo" string="Lịch sử KCS"/>
+                            </button>
+                        </div>
+
+                        <widget name="web_ribbon" title="FAILED"
+                                bg_color="text-bg-danger"
+                                invisible="overall_result != 'fail'"/>
+                        <widget name="web_ribbon" title="ĐÃ SỬA CHỮA"
+                                bg_color="text-bg-success"
+                                invisible="overall_result != 'repaired'"/>
+                        <widget name="web_ribbon" title="KHÔNG THỂ SỬA"
+                                bg_color="text-bg-secondary"
+                                invisible="overall_result != 'unrepairable'"/>
+
+                        <div class="oe_title">
+                            <label for="name" string="Mã phiếu KCS / Sửa chữa"/>
+                            <h1>
+                                <field name="name" readonly="1"/>
+                            </h1>
+                        </div>
+
+                        <group>
+                            <group string="Thông tin Barcode &amp; Sản phẩm">
+                                <field name="serial_number" readonly="1" class="fw-bold fs-5 text-primary"/>
+                                <field name="lot_id" invisible="1" readonly="1"/>
+                                <field name="plan_id" readonly="1"/>
+                                <field name="product_tmpl_id" readonly="1"/>
+                                <field name="product_id" readonly="1" invisible="not product_id"/>
+                            </group>
+
+                            <group string="Thực hiện sửa chữa">
+                                <field name="inspector_id" readonly="1" string="Nhân viên KCS" widget="many2one_avatar_user"/>
+                                <field name="repairer_id" widget="many2one_avatar_user"/>
+                                <field name="repair_time" readonly="1" invisible="not repair_time"/>
+                                <!-- <field name="overall_result" widget="badge"
+                                    decoration-danger="overall_result == 'fail'"
+                                    decoration-success="overall_result == 'repaired'"
+                                    decoration-muted="overall_result == 'unrepairable'"/> -->
+                                <field name="repair_note" placeholder="Ghi chú thêm về việc sửa chữa..."/>
+                            </group>
+                        </group>
+
+                        <notebook>
+                            <page string="Danh sách lỗi cần sửa chữa" name="defects_to_repair">
+                                <field name="repair_defect_line_ids">
+                                    <list editable="bottom"
+                                        create="0"
+                                        delete="0"
+                                        decoration-success="is_repaired == True and not is_unrepairable"
+                                        decoration-danger="is_defect == True and not is_repaired and not is_unrepairable"
+                                        decoration-muted="is_unrepairable == True">
+                                        <field name="is_defect" column_invisible="True"/>
+                                        <field name="is_unrepairable" column_invisible="True"/>
+                                        <field name="is_repaired" string="Đã sửa chữa" class="sqc-defect-checkbox" readonly="is_unrepairable == True"/>
+                                        <field name="defect_id" readonly="1"/>
+                                        <field name="severity_id" widget="badge" readonly="1"/>
+                                        <field name="location" readonly="1"/>
+                                        <field name="note" string="Chi tiết" readonly="1"/>
+                                        <button name="action_set_line_unrepairable"
+                                                type="object"
+                                                string="Không thể sửa"
+                                                icon="fa-ban"
+                                                class="btn-danger btn-sm"
+                                                title="Đánh dấu lỗi này Không thể sửa"
+                                                invisible="is_unrepairable"/>
+                                        <button name="action_unset_line_unrepairable"
+                                                type="object"
+                                                string="Hủy không thể sửa"
+                                                icon="fa-undo"
+                                                class="btn-secondary btn-sm"
+                                                title="Hủy đánh dấu Không thể sửa"
+                                                invisible="not is_unrepairable"/>
+                                        <button name="action_view_detail"
+                                                type="object"
+                                                string="View"
+                                                icon="fa-eye"
+                                                class="btn-secondary"
+                                                title="Xem tài liệu tiêu chí KCS"/>
+                                        <button name="action_view_defect_map"
+                                                type="object"
+                                                string="Vị trí lỗi"
+                                                icon="fa-map-marker"
+                                                class="btn-secondary"
+                                                title="Xem vị trí lỗi trên ảnh sản phẩm"/>
+                                    </list>
+                                </field>
+                            </page>
+
+                            <page string="Lịch sử KCS" name="history" invisible="not serial_number">
+                                <field name="history_result_ids" readonly="1">
+                                    <list decoration-danger="overall_result == 'fail'"
+                                        decoration-success="overall_result in ('pass', 'repaired')"
+                                        decoration-info="overall_result == 'in_progress'"
+                                        decoration-muted="overall_result == 'unrepairable'">
+                                        <field name="name" string="Mã phiếu"/>
+                                        <field name="inspect_time" string="Thời gian kiểm tra"/>
+                                        <field name="inspector_id" string="Người thực hiện" widget="many2one_avatar_user"/>
+                                        <field name="overall_result" string="Kết quả KCS" widget="badge"
+                                            decoration-info="overall_result == 'in_progress'"
+                                            decoration-success="overall_result == 'pass'"
+                                            decoration-danger="overall_result == 'fail'"
+                                            decoration-warning="overall_result == 'repaired'"
+                                            decoration-muted="overall_result == 'unrepairable'"/>
+                                        <button name="action_open_history_detail_popup"
+                                                type="object"
+                                                string="Xem chi tiết lỗi"
+                                                icon="fa-eye"
+                                                class="btn-primary btn-sm"/>
+                                    </list>
+                                </field>
+                            </page>
+                        </notebook>
+
+                    </sheet>
+
+                    <chatter/>
+
+                </form>
+            </field>
+        </record>
+
+
+        <!-- DIALOG: ẢNH SẢN PHẨM + VỊ TRÍ LỖI (nút Vị trí lỗi ở phiếu sửa chữa) -->
+        <!-- ========================================================= -->
+
+        <record id="view_t4_sqc_result_defect_map_dialog" model="ir.ui.view">
+            <field name="name">t4.sqc.result.defect.map.dialog</field>
+            <field name="model">t4.sqc.result</field>
+            <field name="priority">99</field>
+            <field name="arch" type="xml">
+                <form create="0" edit="0" delete="0">
+                    <sheet>
+                        <group>
+                            <group>
+                                <field name="name"/>
+                                <field name="serial_number"/>
+                            </group>
+                            <group>
+                                <field name="product_id"/>
+                            </group>
+                        </group>
+                        <field name="defect_line_ids" widget="sqc_defect_map" nolabel="1">
+                            <list>
+                                <field name="is_defect" column_invisible="1"/>
+                                <field name="defect_label" column_invisible="1"/>
+                                <field name="location_points" column_invisible="1"/>
+                            </list>
+                        </field>
+                    </sheet>
+                    <footer>
+                        <button string="Đóng" special="cancel" class="btn-secondary"/>
+                    </footer>
+                </form>
+            </field>
+        </record>
+
+        <!-- ========================================================= -->
+        <!-- REPAIR ACTION & VIEW LINKS                                -->
+        <!-- ========================================================= -->
+
+        <record id="action_t4_sqc_repair" model="ir.actions.act_window">
+            <field name="name">Sửa chữa KCS</field>
+            <field name="res_model">t4.sqc.result</field>
+            <field name="view_mode">list,form</field>
+            <field name="domain">[('overall_result', 'in', ['fail', 'repaired', 'unrepairable'])]</field>
+            <field name="context">{'default_is_repair': True, 'create': False}</field>
+            <field name="search_view_id" ref="view_t4_sqc_repair_search"/>
+            <field name="help" type="html">
+                <p class="o_view_nocontent_smiling_face">
+                    Không có sản phẩm nào cần sửa chữa
+                </p>
+            </field>
+        </record>
+
+        <record id="action_t4_sqc_repair_list_view" model="ir.actions.act_window.view">
+            <field name="sequence" eval="1"/>
+            <field name="view_mode">list</field>
+            <field name="view_id" ref="view_t4_sqc_repair_list"/>
+            <field name="act_window_id" ref="action_t4_sqc_repair"/>
+        </record>
+
+        <record id="action_t4_sqc_repair_form_view" model="ir.actions.act_window.view">
+            <field name="sequence" eval="2"/>
+            <field name="view_mode">form</field>
+            <field name="view_id" ref="view_t4_sqc_repair_form"/>
+            <field name="act_window_id" ref="action_t4_sqc_repair"/>
+        </record>
+
+        <!-- ========================================================= -->
+        <!-- STOCK.LOT INHERIT VIEW (TRẠNG THÁI KCS)                   -->
+        <!-- ========================================================= -->
+
+        <!-- Hiển thị trạng thái KCS trên danh sách Số Lô / Sê-ri -->
+        <!-- Hiển thị Định danh sản phẩm & Trạng thái KCS trên danh sách Số Lô / Sê-ri -->
+        <record id="view_stock_lot_tree_inherit_sqc" model="ir.ui.view">
+            <field name="name">stock.lot.list.inherit.sqc</field>
+            <field name="model">stock.lot</field>
+            <field name="inherit_id" ref="stock.view_production_lot_tree"/>
+            <field name="arch" type="xml">
+                <xpath expr="//field[@name='product_id']" position="after">
+                    <field name="customer_epc" optional="show"/>
+                    <field name="customer_tid" optional="hide"/>
+                    <field name="manufacturer_epc" optional="show"/>
+                    <field name="manufacturer_tid" optional="hide"/>
+                    <field name="sqc_status"
+                           string="Trạng thái KCS"
+                           widget="badge"
+                           optional="show"
+                           decoration-success="sqc_status == 'pass'"
+                           decoration-danger="sqc_status == 'fail'"
+                           decoration-warning="sqc_status == 'repaired'"
+                           decoration-muted="sqc_status in ('none', 'unrepairable')"
+                           decoration-info="sqc_status == 'in_progress'"/>
+                    <field name="date_time" string="Lần KCS cuối" optional="show"/>
+                    <field name="kcs_inspector_id" string="Người KCS" widget="many2one_avatar_user" optional="show"/>
+                </xpath>
+            </field>
+        </record>
+
+        <!-- Hiển thị Định danh sản phẩm & Trạng thái KCS trên Form Số Lô / Sê-ri -->
+        <record id="view_stock_lot_form_inherit_sqc" model="ir.ui.view">
+            <field name="name">stock.lot.form.inherit.sqc</field>
+            <field name="model">stock.lot</field>
+            <field name="inherit_id" ref="stock.view_production_lot_form"/>
+            <field name="arch" type="xml">
+                <xpath expr="//div[@name='button_box']" position="inside">
+                    <button name="action_view_sqc_history"
+                            type="object"
+                            class="oe_stat_button"
+                            icon="fa-history">
+                        <field name="sqc_history_count" widget="statinfo" string="Lịch sử KCS"/>
+                    </button>
+                </xpath>
+                <xpath expr="//div[@name='button_box']" position="after">
+                    <widget name="web_ribbon" title="PASS" bg_color="text-bg-success" invisible="sqc_status != 'pass'"/>
+                    <widget name="web_ribbon" title="NG" bg_color="text-bg-danger" invisible="sqc_status != 'fail'"/>
+                    <widget name="web_ribbon" title="REWORKED" bg_color="text-bg-warning" invisible="sqc_status != 'repaired'"/>
+                    <widget name="web_ribbon" title="SCRAP" bg_color="text-bg-secondary" invisible="sqc_status != 'unrepairable'"/>
+                    <widget name="web_ribbon" title="ĐANG KCS" bg_color="text-bg-info" invisible="sqc_status != 'in_progress'"/>
+                </xpath>
+                <xpath expr="//group[@name='main_group']" position="after">
+                    <group string="Định danh sản phẩm" name="product_identification">
+                        <group string="Customer">
+                            <field name="customer_epc" placeholder="Mã EPC khách hàng..."/>
+                            <field name="customer_tid" placeholder="Mã TID khách hàng..."/>
+                        </group>
+                        <group string="Manufacturer">
+                            <field name="manufacturer_epc" placeholder="Mã EPC nhà sản xuất..."/>
+                            <field name="manufacturer_tid" placeholder="Mã TID nhà sản xuất..."/>
+                        </group>
+                    </group>
+                    <group string="Trạng thái KCS" name="sqc_status_group">
+                        <group string="Trạng thái">
+                            <field name="sqc_status"
+                                   widget="badge"
+                                   string="Trạng thái KCS"
+                                   decoration-success="sqc_status == 'pass'"
+                                   decoration-danger="sqc_status == 'fail'"
+                                   decoration-warning="sqc_status == 'repaired'"
+                                   decoration-muted="sqc_status in ('none', 'unrepairable')"
+                                   decoration-info="sqc_status == 'in_progress'"/>
+                            <field name="sqc_result_id" string="Phiếu KCS gần nhất" readonly="1" invisible="not sqc_result_id"/>
+                        </group>
+                        <group string="Chi tiết lần KCS cuối">
+                            <field name="date_time" string="Lần KCS cuối" readonly="1" invisible="not sqc_result_id"/>
+                            <field name="kcs_inspector_id" string="Người KCS lần cuối" widget="many2one_avatar_user" readonly="1" invisible="not sqc_result_id"/>
+                        </group>
+                    </group>
+                </xpath>
+            </field>
+        </record>
+
+        <!-- Tìm kiếm & Bộ lọc theo Định danh sản phẩm & Trạng thái KCS -->
+        <record id="view_stock_lot_search_inherit_sqc" model="ir.ui.view">
+            <field name="name">stock.lot.search.inherit.sqc</field>
+            <field name="model">stock.lot</field>
+            <field name="inherit_id" ref="stock.search_product_lot_filter"/>
+            <field name="arch" type="xml">
+                <xpath expr="//field[@name='product_id']" position="after">
+                    <field name="customer_epc" string="Customer EPC"/>
+                    <field name="customer_tid" string="Customer TID"/>
+                    <field name="manufacturer_epc" string="Manufacturer EPC"/>
+                    <field name="manufacturer_tid" string="Manufacturer TID"/>
+                    <field name="sqc_status" string="Trạng thái KCS"/>
+                </xpath>
+                <xpath expr="//filter[@name='on_hand']" position="after">
+                    <separator/>
+                    <filter string="KCS: PASS" name="filter_kcs_pass" domain="[('sqc_status', '=', 'pass')]"/>
+                    <filter string="KCS: NG" name="filter_kcs_ng" domain="[('sqc_status', '=', 'fail')]"/>
+                    <filter string="KCS: ReWorked" name="filter_kcs_reworked" domain="[('sqc_status', '=', 'repaired')]"/>
+                    <filter string="KCS: Scrap" name="filter_kcs_scrap" domain="[('sqc_status', '=', 'unrepairable')]"/>
+                    <filter string="Chưa KCS" name="filter_kcs_none" domain="[('sqc_status', '=', 'none')]"/>
+                </xpath>
+                <xpath expr="//group/filter[@name='group_by_product']" position="before">
+                    <filter name="group_by_sqc_status" string="Trạng thái KCS" domain="[]" context="{'group_by': 'sqc_status'}"/>
+                </xpath>
+            </field>
+        </record>
+
+    </odoo>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="t4_sqc.SqcRepairListView" t-inherit="web.ListView" owl="1">
+        <xpath expr="//t[@t-set-slot='control-panel-create-button']" position="inside">
+            <div class="d-inline-flex align-items-center me-2 my-1 sqc-barcode-scan-container" t-if="props.showButtons and !env.inDialog">
+                <div class="input-group input-group-sm shadow-sm" style="max-width: 400px;">
+                    <span class="input-group-text bg-warning text-dark fw-bold border-warning">
+                        <i class="fa fa-wrench me-1"/> Barcode Sửa chữa
+                    </span>
+                    <input type="text"
+                           class="form-control form-control-sm fw-bold border-warning"
+                           placeholder="Quét hoặc nhập Barcode cần sửa..."
+                           t-ref="repairBarcodeInput"
+                           t-on-keydown="onBarcodeKeydown"/>
+                </div>
+            </div>
+        </xpath>
+    </t>
+
+</templates>

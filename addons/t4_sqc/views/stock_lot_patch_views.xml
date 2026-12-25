@@ -1,0 +1,211 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- LIST VIEW: LÔ HÀNG (STOCK.LOT.PATCH) -->
+    <record id="view_stock_lot_patch_list" model="ir.ui.view">
+        <field name="name">stock.lot.patch.list</field>
+        <field name="model">stock.lot.patch</field>
+        <field name="arch" type="xml">
+            <list string="Lô hàng KCS" decoration-info="state == 'in_progress'" decoration-muted="state == 'cancel'">
+                <field name="name"/>
+                <field name="title" optional="show"/>
+                <field name="date_from"/>
+                <field name="date_to"/>
+                <field name="product_tmpl_id" optional="show"/>
+                <field name="lot_count" string="Tổng số sê-ri"/>
+                <field name="pass_count" string="PASS" decoration-success="pass_count &gt; 0"/>
+                <field name="ng_count" string="NG" decoration-danger="ng_count &gt; 0"/>
+                <field name="rework_count" string="ReWorked" decoration-warning="rework_count &gt; 0" optional="hide"/>
+                <field name="scrap_count" string="Scrap" decoration-muted="scrap_count &gt; 0" optional="hide"/>
+                <field name="pass_rate" string="Tỷ lệ đạt (%)"/>
+                <field name="state"
+                       widget="badge"
+                       decoration-info="state == 'in_progress'"
+                       decoration-success="state == 'done'"
+                       decoration-warning="state == 'draft'"
+                       decoration-muted="state == 'cancel'"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- FORM VIEW: LÔ HÀNG (STOCK.LOT.PATCH) -->
+    <record id="view_stock_lot_patch_form" model="ir.ui.view">
+        <field name="name">stock.lot.patch.form</field>
+        <field name="model">stock.lot.patch</field>
+        <field name="arch" type="xml">
+            <form string="Lô hàng KCS">
+                <header>
+                    <button name="action_confirm"
+                            type="object"
+                            string="Bắt đầu thu thập &amp; KCS"
+                            class="btn-primary"
+                            invisible="state != 'draft'"/>
+                    <button name="action_fetch_lots"
+                            type="object"
+                            string="Thu thập / Cập nhật sản phẩm"
+                            class="btn-primary"
+                            icon="fa-refresh"
+                            invisible="state != 'in_progress'"/>
+                    <button name="action_done"
+                            type="object"
+                            string="Chốt lô hàng"
+                            class="btn-secondary"
+                            invisible="state != 'in_progress'"/>
+                    <button name="action_draft"
+                            type="object"
+                            string="Đặt lại dự thảo"
+                            invisible="state not in ('cancel', 'done')"/>
+                    <button name="action_cancel"
+                            type="object"
+                            string="Hủy"
+                            invisible="state not in ('draft', 'in_progress')"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,in_progress,done"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_lots"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-cubes">
+                            <field name="lot_count" widget="statinfo" string="Sản phẩm / Lot"/>
+                        </button>
+                        <button name="action_view_sqc_results"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-check-square-o">
+                            <span class="o_stat_text">Kết quả KCS</span>
+                        </button>
+                    </div>
+
+                    <div class="oe_title">
+                        <label for="name" string="Mã lô hàng"/>
+                        <h1>
+                            <field name="name" readonly="1"/>
+                        </h1>
+                    </div>
+
+                    <group>
+                        <group string="Thông tin lô hàng">
+                            <field name="title" placeholder="Nhập tên hoặc mô tả lô hàng..." readonly="state == 'done'"/>
+                            <field name="date_from" readonly="state == 'done'"/>
+                            <field name="date_to" readonly="state == 'done'"/>
+                            <field name="company_id" groups="base.group_multi_company" readonly="state == 'done'"/>
+                        </group>
+                        <group string="Phạm vi sản phẩm (Tùy chọn)">
+                            <field name="product_tmpl_id" placeholder="Áp dụng cho tất cả nếu để trống" readonly="state == 'done'"/>
+                            <field name="product_id" placeholder="Tất cả biến thể" readonly="state == 'done'"/>
+                        </group>
+                    </group>
+
+                    <group string="Thống kê chất lượng KCS trong lô" name="kcs_stats">
+                        <group>
+                            <field name="pass_count" string="Số lượng PASS" decoration-success="pass_count &gt; 0"/>
+                            <field name="ng_count" string="Số lượng NG" decoration-danger="ng_count &gt; 0"/>
+                            <field name="rework_count" string="Số lượng ReWorked" decoration-warning="rework_count &gt; 0"/>
+                        </group>
+                        <group>
+                            <field name="scrap_count" string="Số lượng Scrap" decoration-muted="scrap_count &gt; 0"/>
+                            <field name="none_count" string="Chưa KCS"/>
+                            <field name="pass_rate" string="Tỷ lệ đạt (%)" widget="progressbar"/>
+                        </group>
+                    </group>
+
+                    <notebook>
+                        <page string="Danh sách Sê-ri / Lot trong lô" name="lots_page">
+                            <field name="lot_ids" readonly="state == 'done'">
+                                <list default_order="name">
+                                    <field name="name" string="Số Sê-ri / Barcode"/>
+                                    <field name="product_id" string="Sản phẩm"/>
+                                    <field name="sqc_status"
+                                           widget="badge"
+                                           string="Trạng thái KCS"
+                                           decoration-success="sqc_status == 'pass'"
+                                           decoration-danger="sqc_status == 'fail'"
+                                           decoration-warning="sqc_status == 'repaired'"
+                                           decoration-muted="sqc_status in ('none', 'unrepairable')"
+                                           decoration-info="sqc_status == 'in_progress'"/>
+                                    <field name="date_time" string="Lần KCS cuối"/>
+                                    <field name="kcs_inspector_id" string="Người KCS"/>
+                                    <field name="create_date" string="Ngày tạo" optional="show"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Ghi chú" name="note_page">
+                            <field name="note" placeholder="Nhập ghi chú chi tiết về lô hàng..." readonly="state == 'done'"/>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <!-- SEARCH VIEW: LÔ HÀNG (STOCK.LOT.PATCH) -->
+    <record id="view_stock_lot_patch_search" model="ir.ui.view">
+        <field name="name">stock.lot.patch.search</field>
+        <field name="model">stock.lot.patch</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name" string="Mã lô hàng"/>
+                <field name="title" string="Tên lô hàng"/>
+                <field name="product_tmpl_id" string="Sản phẩm"/>
+                <separator/>
+                <filter string="Dự thảo" name="filter_draft" domain="[('state', '=', 'draft')]"/>
+                <filter string="Đang thu thập / KCS" name="filter_in_progress" domain="[('state', '=', 'in_progress')]"/>
+                <filter string="Đã chốt lô" name="filter_done" domain="[('state', '=', 'done')]"/>
+                <group>
+                    <filter string="Trạng thái" name="group_by_state" context="{'group_by': 'state'}"/>
+                    <filter string="Sản phẩm" name="group_by_product" context="{'group_by': 'product_tmpl_id'}"/>
+                    <filter string="Tháng bắt đầu" name="group_by_month" context="{'group_by': 'date_from:month'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- ACTION: LÔ HÀNG (STOCK.LOT.PATCH) -->
+    <record id="action_stock_lot_patch" model="ir.actions.act_window">
+        <field name="name">Quản lý Lô hàng KCS</field>
+        <field name="res_model">stock.lot.patch</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_stock_lot_patch_search"/>
+        <field name="context">{'search_default_filter_in_progress': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Tạo lô hàng KCS mới!
+            </p>
+            <p>
+                Lô hàng quản lý tất cả các sản phẩm / sê-ri được tạo hoặc được kiểm tra KCS trong khoảng thời gian từ ngày a đến ngày b.
+            </p>
+        </field>
+    </record>
+
+    <!-- INHERIT STOCK.LOT FORM: HIỂN THỊ LÔ HÀNG (PATCH_ID) -->
+    <record id="view_stock_lot_form_inherit_patch" model="ir.ui.view">
+        <field name="name">stock.lot.form.inherit.patch</field>
+        <field name="model">stock.lot</field>
+        <field name="inherit_id" ref="stock.view_production_lot_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@name='main_group']" position="inside">
+                <group string="Lô hàng KCS" name="sqc_patch_group">
+                    <field name="patch_id" string="Lô hàng" readonly="1"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- INHERIT STOCK.LOT SEARCH: BỘ LỌC THEO LÔ HÀNG -->
+    <record id="view_stock_lot_search_inherit_patch" model="ir.ui.view">
+        <field name="name">stock.lot.search.inherit.patch</field>
+        <field name="model">stock.lot</field>
+        <field name="inherit_id" ref="stock.search_product_lot_filter"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='product_id']" position="after">
+                <field name="patch_id" string="Lô hàng"/>
+            </xpath>
+            <xpath expr="//group/filter[@name='group_by_product']" position="after">
+                <filter string="Lô hàng" name="group_by_patch" context="{'group_by': 'patch_id'}"/>
+            </xpath>
+        </field>
+    </record>
+
+</odoo>

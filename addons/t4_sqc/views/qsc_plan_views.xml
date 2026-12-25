@@ -1,0 +1,381 @@
+<?xml version="1.0" encoding="utf-8"?>
+    <odoo>
+
+        <!-- ========================================================= -->
+        <!-- PLAN LIST VIEW                                            -->
+        <!-- ========================================================= -->
+
+        <record id="view_t4_sqc_plan_list" model="ir.ui.view">
+            <field name="name">t4.sqc.plan.list</field>
+            <field name="model">t4.sqc.plan</field>
+            <field name="arch" type="xml">
+                <list decoration-muted="state == 'cancel'"
+                    decoration-success="state == 'done'"
+                    decoration-info="state == 'in_progress'">
+
+                    <field name="name"/>
+                    <field name="product_tmpl_id"/>
+                    <field name="product_id" optional="hide"/>
+                    <field name="factory_id" optional="show"/>
+                    <field name="line_id" optional="show"/>
+                    <field name="document_id" optional="hide"/>
+                    <field name="date_start"/>
+                    <field name="date_end" optional="show"/>
+                    <field name="result_count"
+                        string="Lượt KT"
+                        optional="show"/>
+
+                    <field name="state"
+                        widget="badge"
+                        decoration-success="state == 'done'"
+                        decoration-info="state == 'in_progress'"
+                        decoration-danger="state == 'cancel'"/>
+
+                </list>
+            </field>
+        </record>
+
+
+        <!-- ========================================================= -->
+        <!-- PLAN KANBAN VIEW                                          -->
+        <!-- ========================================================= -->
+
+        <record id="view_t4_sqc_plan_kanban" model="ir.ui.view">
+            <field name="name">t4.sqc.plan.kanban</field>
+            <field name="model">t4.sqc.plan</field>
+            <field name="arch" type="xml">
+
+                <kanban default_group_by="state"
+                        class="o_kanban_small_column">
+
+                    <field name="state"/>
+                    <field name="product_tmpl_id"/>
+                    <field name="factory_id"/>
+                    <field name="line_id"/>
+                    <field name="date_start"/>
+                    <field name="result_count"/>
+
+                    <templates>
+
+                        <t t-name="card">
+
+                            <div class="oe_kanban_global_click p-2">
+
+                                <div class="d-flex justify-content-between align-items-start">
+
+                                    <strong>
+                                        <field name="name"/>
+                                    </strong>
+
+                                    <field name="state"
+                                        widget="label_selection"
+                                        options="{
+                                            'classes': {
+                                                'draft': 'default',
+                                                'in_progress': 'info',
+                                                'done': 'success',
+                                                'cancel': 'danger'
+                                            }
+                                        }"/>
+
+                                </div>
+
+                                <div class="text-muted">
+                                    <field name="product_tmpl_id"/>
+                                </div>
+
+                                <div t-if="record.factory_id.raw_value or record.line_id.raw_value"
+                                    class="text-muted small">
+
+                                    <field name="factory_id"/>
+                                    <span> · </span>
+                                    <field name="line_id"/>
+
+                                </div>
+
+                                <div class="d-flex justify-content-between align-items-center mt-2">
+
+                                    <span class="text-muted small">
+                                        <field name="date_start"
+                                            widget="date"/>
+                                    </span>
+
+                                    <span class="badge text-bg-secondary"
+                                        t-if="record.result_count.raw_value">
+
+                                        <field name="result_count"/>
+                                        lượt KT
+
+                                    </span>
+
+                                </div>
+
+                            </div>
+
+                        </t>
+
+                    </templates>
+
+                </kanban>
+
+            </field>
+        </record>
+
+
+        <!-- ========================================================= -->
+        <!-- PLAN SEARCH VIEW                                          -->
+        <!-- ========================================================= -->
+
+        <record id="view_t4_sqc_plan_search" model="ir.ui.view">
+            <field name="name">t4.sqc.plan.search</field>
+            <field name="model">t4.sqc.plan</field>
+            <field name="arch" type="xml">
+
+                <search>
+
+                    <field name="name"
+                        string="Kế hoạch KCS"/>
+
+                    <field name="product_tmpl_id"/>
+                    <field name="product_id"/>
+                    <field name="factory_id"/>
+                    <field name="line_id"/>
+                    <field name="document_id"/>
+
+                    <filter string="Nháp"
+                            name="draft"
+                            domain="[('state', '=', 'draft')]"/>
+
+                    <filter string="Đang thực hiện"
+                            name="in_progress"
+                            domain="[('state', '=', 'in_progress')]"/>
+
+                    <filter string="Hoàn tất"
+                            name="done"
+                            domain="[('state', '=', 'done')]"/>
+
+                    <filter string="Đã hủy"
+                            name="cancel"
+                            domain="[('state', '=', 'cancel')]"/>
+
+                    <separator/>
+
+                    <filter string="Bắt đầu hôm nay"
+                            name="today"
+                            domain="[
+                                ('date_start', '&gt;=', context_today().strftime('%Y-%m-%d')),
+                                ('date_start', '&lt;', (context_today() + datetime.timedelta(days=1)).strftime('%Y-%m-%d'))
+                            ]"/>
+
+                    <group>
+
+                        <filter string="Trạng thái"
+                                name="group_state"
+                                context="{'group_by': 'state'}"/>
+
+                        <filter string="Sản phẩm"
+                                name="group_product"
+                                context="{'group_by': 'product_tmpl_id'}"/>
+
+                        <filter string="Nhà xưởng"
+                                name="group_factory"
+                                context="{'group_by': 'factory_id'}"/>
+
+                        <filter string="Chuyền may"
+                                name="group_line"
+                                context="{'group_by': 'line_id'}"/>
+
+                        <filter string="Ngày bắt đầu"
+                                name="group_date"
+                                context="{'group_by': 'date_start:week'}"/>
+
+                    </group>
+
+                </search>
+
+            </field>
+        </record>
+
+
+        <!-- ========================================================= -->
+        <!-- PLAN FORM VIEW                                            -->
+        <!-- ========================================================= -->
+
+        <record id="view_t4_sqc_plan_form" model="ir.ui.view">
+            <field name="name">t4.sqc.plan.form</field>
+            <field name="model">t4.sqc.plan</field>
+            <field name="arch" type="xml">
+
+                <form>
+
+                    <!-- ================================================= -->
+                    <!-- HEADER                                            -->
+                    <!-- ================================================= -->
+
+                    <header>
+
+                        <button name="action_start"
+                                string="Bắt đầu"
+                                type="object"
+                                class="btn-primary"
+                                invisible="state != 'draft'"/>
+
+                        <button name="action_done"
+                                string="Hoàn tất"
+                                type="object"
+                                class="btn-primary"
+                                invisible="state != 'in_progress'"/>
+
+                        <button name="action_cancel"
+                                string="Hủy"
+                                type="object"
+                                invisible="state in ('done', 'cancel')"/>
+
+                        <button name="action_reset_draft"
+                                string="Đưa về Nháp"
+                                type="object"
+                                invisible="state != 'cancel'"/>
+
+                        <field name="state"
+                            widget="statusbar"
+                            statusbar_visible="draft,in_progress,done,cancel"/>
+
+                    </header>
+
+
+                    <!-- ================================================= -->
+                    <!-- BODY                                              -->
+                    <!-- ================================================= -->
+
+                    <sheet>
+
+                        <!-- ================================================= -->
+                        <!-- STAT BUTTON                                       -->
+                        <!-- ================================================= -->
+
+                        <div class="oe_button_box"
+                            name="button_box">
+
+                            <button name="action_view_results"
+                                    type="object"
+                                    class="oe_stat_button"
+                                    icon="fa-check-square-o">
+
+                                <field name="result_count"
+                                    widget="statinfo"
+                                    string="Lượt kiểm tra"/>
+
+                            </button>
+
+                        </div>
+
+
+                        <!-- ================================================= -->
+                        <!-- PLAN NAME                                          -->
+                        <!-- ================================================= -->
+
+                        <div class="oe_title">
+
+                            <label for="name"/>
+
+                            <h1>
+                                <field name="name"
+                                    readonly="1"/>
+                            </h1>
+
+                        </div>
+
+
+                        <!-- ================================================= -->
+                        <!-- THÔNG TIN                                         -->
+                        <!-- ================================================= -->
+
+                        <separator string="THÔNG TIN"/>
+
+                        <group col="2">
+
+                            <!-- ================================================= -->
+                            <!-- CỘT TRÁI                                        -->
+                            <!-- ================================================= -->
+
+                            <group>
+
+                                <field name="factory_id"
+                                    string="Nhà xưởng"
+                                    domain="[('workcenter_type', '=', 'factory')]"/>
+
+                                <field name="line_id"
+                                    string="Chuyền may"
+                                    domain="[('workcenter_type', '=', 'line'), ('parent_id', '=?', factory_id)]"/>
+
+                                <field name="date_start"
+                                    string="Bắt đầu"/>
+
+                                <field name="date_end"
+                                    string="Kết thúc"/>
+
+                            </group>
+
+
+                            <!-- ================================================= -->
+                            <!-- CỘT PHẢI                                        -->
+                            <!-- ================================================= -->
+
+                            <group>
+
+                                <field name="product_tmpl_id"
+                                    string="Sản phẩm"/>
+
+                                <field name="product_id"
+                                    string="Biến thể sản phẩm"
+                                    domain="[('product_tmpl_id', '=', product_tmpl_id)]"/>
+
+                            </group>
+
+                        </group>
+
+
+                        <!-- ================================================= -->
+                        <!-- TÀI LIỆU KCS                                     -->
+                        <!-- ================================================= -->
+
+                        <separator string="TÀI LIỆU KCS"/>
+
+                        <group col="1">
+
+                            <field name="document_id"
+                                string="Tài liệu KCS"/>
+
+                        </group>
+
+                    </sheet>
+
+
+                    <!-- ================================================= -->
+                    <!-- CHATTER                                             -->
+                    <!-- ================================================= -->
+
+                    <chatter/>
+
+                </form>
+
+            </field>
+        </record>
+
+        <!-- ========================================================= -->
+        <!-- PLAN ACTION                                               -->
+        <!-- ========================================================= -->
+
+        <record id="action_t4_sqc_plan" model="ir.actions.act_window">
+            <field name="name">Kế hoạch KCS</field>
+            <field name="res_model">t4.sqc.plan</field>
+            <field name="view_mode">kanban,list,form</field>
+            <field name="search_view_id" ref="view_t4_sqc_plan_search"/>
+            <field name="help" type="html">
+                <p class="o_view_nocontent_smiling_face">
+                    Tạo Kế hoạch KCS đầu tiên
+                </p>
+            </field>
+        </record>
+
+    </odoo>

@@ -1,0 +1,254 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- ========================================================= -->
+    <!-- 1. CẤU TRÚC HEADER EPC (t4.sqc.epc.header)                -->
+    <!-- ========================================================= -->
+
+    <record id="view_t4_sqc_epc_header_list" model="ir.ui.view">
+        <field name="name">t4.sqc.epc.header.list</field>
+        <field name="model">t4.sqc.epc.header</field>
+        <field name="arch" type="xml">
+            <list string="Cấu trúc Header EPC">
+                <field name="name"/>
+                <field name="header_value"/>
+                <field name="header_hex"/>
+                <field name="company_bits"/>
+                <field name="factory_bits"/>
+                <field name="line_bits"/>
+                <field name="total_partition_bits"/>
+                <field name="sku_bits"/>
+                <field name="serial_bits"/>
+                <field name="total_bits"/>
+                <field name="is_default" widget="boolean_toggle"/>
+                <field name="active" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_t4_sqc_epc_header_form" model="ir.ui.view">
+        <field name="name">t4.sqc.epc.header.form</field>
+        <field name="model">t4.sqc.epc.header</field>
+        <field name="arch" type="xml">
+            <form string="Cấu hình Header EPC">
+                <sheet>
+                    <div class="oe_title">
+                        <label for="name" string="Tên cấu hình"/>
+                        <h1>
+                            <field name="name" placeholder="VD: Chuẩn EPC 96-bit"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Thông số Header (8 bits)">
+                            <field name="header_value"/>
+                            <field name="header_hex"/>
+                            <field name="is_default"/>
+                            <field name="active"/>
+                        </group>
+                        <group string="Phân chia 24-bit (Company/Factory/Line)">
+                            <field name="company_bits"/>
+                            <field name="factory_bits"/>
+                            <field name="line_bits"/>
+                            <field name="total_partition_bits" decoration-bf="1"/>
+                        </group>
+                    </group>
+                    <group>
+                        <group string="Phân bổ SKU &amp; Sê-ri">
+                            <field name="sku_bits"/>
+                            <field name="serial_bits"/>
+                            <field name="total_bits" decoration-bf="1"/>
+                        </group>
+                        <group string="Mô tả &amp; Ghi chú">
+                            <field name="note" placeholder="Ghi chú về chuẩn mã hóa EPC..."/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_t4_sqc_epc_header" model="ir.actions.act_window">
+        <field name="name">Cấu hình Header EPC</field>
+        <field name="res_model">t4.sqc.epc.header</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Tạo cấu hình công thức phân bổ bit cho mã EPC nhà sản xuất.
+            </p>
+        </field>
+    </record>
+
+    <!-- ========================================================= -->
+    <!-- 2. KẾ THỪA RES.COMPANY (Thêm mã định danh EPC)            -->
+    <!-- ========================================================= -->
+
+    <record id="view_company_form_epc_inherit" model="ir.ui.view">
+        <field name="name">res.company.form.epc.inherit</field>
+        <field name="model">res.company</field>
+        <field name="inherit_id" ref="base.view_company_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//notebook/page[@name='general_info']" position="inside">
+                <group string="Cấu hình EPC Nhà sản xuất">
+                    <field name="epc_code" placeholder="Mã số nguyên 1 - 4095"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_company_tree_epc_inherit" model="ir.ui.view">
+        <field name="name">res.company.tree.epc.inherit</field>
+        <field name="model">res.company</field>
+        <field name="inherit_id" ref="base.view_company_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='name']" position="after">
+                <field name="epc_code" optional="show"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- ========================================================= -->
+    <!-- 3. KẾ THỪA MRP.WORKCENTER (Nhà xưởng & Chuyền may)        -->
+    <!-- ========================================================= -->
+
+    <record id="view_mrp_workcenter_form_epc_inherit" model="ir.ui.view">
+        <field name="name">mrp.workcenter.form.epc.inherit</field>
+        <field name="model">mrp.workcenter</field>
+        <field name="inherit_id" ref="mrp.mrp_workcenter_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='code']" position="after">
+                <field name="workcenter_type"/>
+                <field name="parent_id"
+                       invisible="workcenter_type != 'line'"
+                       required="workcenter_type == 'line'"
+                       options="{'no_create': True}"/>
+                <field name="epc_code" invisible="workcenter_type == 'other'"/>
+            </xpath>
+            <xpath expr="//notebook" position="inside">
+                <page string="Danh sách Chuyền may" name="line_ids_page" invisible="workcenter_type != 'factory'">
+                    <field name="line_ids" context="{'default_workcenter_type': 'line', 'default_parent_id': id}">
+                        <list editable="bottom">
+                            <field name="name" string="Tên chuyền may"/>
+                            <field name="code" string="Mã chuyền"/>
+                            <field name="epc_code" string="Mã EPC (0-127)"/>
+                            <field name="active" widget="boolean_toggle"/>
+                        </list>
+                    </field>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_mrp_workcenter_list_epc_inherit" model="ir.ui.view">
+        <field name="name">mrp.workcenter.list.epc.inherit</field>
+        <field name="model">mrp.workcenter</field>
+        <field name="inherit_id" ref="mrp.mrp_workcenter_tree_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='code']" position="after">
+                <field name="workcenter_type" optional="show"/>
+                <field name="parent_id" string="Thuộc Nhà xưởng" optional="show"/>
+                <field name="epc_code" string="Mã EPC" optional="show"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_mrp_workcenter_search_epc_inherit" model="ir.ui.view">
+        <field name="name">mrp.workcenter.search.epc.inherit</field>
+        <field name="model">mrp.workcenter</field>
+        <field name="inherit_id" ref="mrp.view_mrp_workcenter_search"/>
+        <field name="arch" type="xml">
+            <xpath expr="//filter[@name='archived']" position="before">
+                <filter string="Nhà xưởng" name="filter_factory" domain="[('workcenter_type', '=', 'factory')]"/>
+                <filter string="Chuyền may" name="filter_line" domain="[('workcenter_type', '=', 'line')]"/>
+                <separator/>
+            </xpath>
+            <xpath expr="//group" position="inside">
+                <filter string="Loại trạm" name="group_workcenter_type" context="{'group_by': 'workcenter_type'}"/>
+                <filter string="Thuộc Nhà xưởng" name="group_parent_id" context="{'group_by': 'parent_id'}"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Window actions: Nhà xưởng & Chuyền may -->
+    <record id="action_mrp_workcenter_factory" model="ir.actions.act_window">
+        <field name="name">Nhà xưởng</field>
+        <field name="res_model">mrp.workcenter</field>
+        <field name="view_mode">list,kanban,form</field>
+        <field name="domain">[('workcenter_type', '=', 'factory')]</field>
+        <field name="context">{'default_workcenter_type': 'factory'}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Tạo Nhà xưởng sản xuất mới
+            </p>
+            <p>
+                Quản lý các Nhà xưởng và cấu hình mã định danh EPC (5 bits, 0-31) cho từng xưởng.
+            </p>
+        </field>
+    </record>
+
+    <record id="action_mrp_workcenter_line" model="ir.actions.act_window">
+        <field name="name">Chuyền may</field>
+        <field name="res_model">mrp.workcenter</field>
+        <field name="view_mode">list,kanban,form</field>
+        <field name="domain">[('workcenter_type', '=', 'line')]</field>
+        <field name="context">{'default_workcenter_type': 'line'}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Tạo Chuyền may mới
+            </p>
+            <p>
+                Quản lý các Chuyền may trực thuộc Nhà xưởng và cấu hình mã định danh EPC (7 bits, 0-127).
+            </p>
+        </field>
+    </record>
+
+    <!-- ========================================================= -->
+    <!-- 4. KẾ THỪA T4.SQC.PLAN (Thêm Công ty sản xuất)            -->
+    <!-- ========================================================= -->
+
+    <record id="view_t4_sqc_plan_form_epc_inherit" model="ir.ui.view">
+        <field name="name">t4.sqc.plan.form.epc.inherit</field>
+        <field name="model">t4.sqc.plan</field>
+        <field name="inherit_id" ref="t4_sqc.view_t4_sqc_plan_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='factory_id']" position="before">
+                <field name="company_id"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- ========================================================= -->
+    <!-- 5. KẾ THỪA STOCK.LOT (Tính toán và lưu EPC)              -->
+    <!-- ========================================================= -->
+
+    <record id="view_stock_lot_form_epc_inherit" model="ir.ui.view">
+        <field name="name">stock.lot.form.epc.inherit</field>
+        <field name="model">stock.lot</field>
+        <field name="inherit_id" ref="stock.view_production_lot_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@name='main_group']" position="after">
+                <group string="Định danh &amp; Sinh mã EPC Nhà sản xuất">
+                    <group>
+                        <field name="plan_id" placeholder="Chọn Kế hoạch KCS để tự động lấy thông tin..."/>
+                        <field name="company_id"/>
+                        <field name="factory_id" domain="[('workcenter_type', '=', 'factory')]"/>
+                        <field name="line_id" domain="[('workcenter_type', '=', 'line'), ('parent_id', '=?', factory_id)]"/>
+                        <field name="epc_header_id"/>
+                    </group>
+                    <group>
+                        <field name="sku_id_int" readonly="1"/>
+                        <field name="serial_id_int" readonly="1"/>
+                        <div class="mt-2" colspan="2">
+                            <button name="action_generate_manufacturer_epc"
+                                    type="object"
+                                    string="Tính mã EPC"
+                                    class="btn-primary"
+                                    icon="fa-barcode"
+                                    title="Tính toán mã manufacturer_epc dựa trên Company, Factory, Line, SKU ID và Serial ID"/>
+                        </div>
+                    </group>
+                </group>
+            </xpath>
+        </field>
+    </record>
+
+</odoo>

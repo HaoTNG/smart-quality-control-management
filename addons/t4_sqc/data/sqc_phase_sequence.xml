@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="seq_t4_sqc_phase" model="ir.sequence">
+        <field name="name">Mã công đoạn KCS</field>
+        <field name="code">t4.sqc.phase</field>
+        <field name="prefix">PHASE-</field>
+        <field name="padding">3</field>
+        <field name="number_increment">1</field>
+    </record>
+
+    <record id="seq_t4_sqc_inspection" model="ir.sequence">
+        <field name="name">Mã lượt KCS theo công đoạn</field>
+        <field name="code">t4.sqc.inspection</field>
+        <field name="prefix">INSP-</field>
+        <field name="padding">5</field>
+        <field name="number_increment">1</field>
+    </record>
+</odoo>

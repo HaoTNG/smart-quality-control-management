@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    System Parameters của module t4_sqc.
+    Chỉnh tại: Settings > Technical > System Parameters (bật Developer Mode).
+    noupdate="1": nâng cấp module không ghi đè giá trị đã chỉnh.
+-->
+<odoo noupdate="1">
+
+    <!-- Recheck sau Repair kiểm lại lỗi nào:
+         failed_only = chỉ các lỗi FAIL của lượt trước
+         all         = toàn bộ lỗi của Phase -->
+    <record id="param_recheck_scope" model="ir.config_parameter">
+        <field name="key">t4_sqc.recheck_scope</field>
+        <field name="value">failed_only</field>
+    </record>
+
+    <!-- Bắt buộc có hình ảnh khi KCS đánh FAIL (True/False) -->
+    <record id="param_fail_require_image" model="ir.config_parameter">
+        <field name="key">t4_sqc.fail_require_image</field>
+        <field name="value">False</field>
+    </record>
+
+    <!-- Bắt buộc nhập vị trí lỗi khi FAIL (True/False) -->
+    <record id="param_fail_require_location" model="ir.config_parameter">
+        <field name="key">t4_sqc.fail_require_location</field>
+        <field name="value">False</field>
+    </record>
+
+    <!-- Bắt buộc nhập mô tả lỗi khi FAIL (True/False) -->
+    <record id="param_fail_require_note" model="ir.config_parameter">
+        <field name="key">t4_sqc.fail_require_note</field>
+        <field name="value">False</field>
+    </record>
+
+    <!-- Dung lượng tối đa của ảnh lỗi upload qua API (MB) -->
+    <record id="param_max_image_size_mb" model="ir.config_parameter">
+        <field name="key">t4_sqc.max_image_size_mb</field>
+        <field name="value">5</field>
+    </record>
+
+</odoo>

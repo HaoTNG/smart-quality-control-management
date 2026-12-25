@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="t4_sqc.SqcResultListView" t-inherit="web.ListView" owl="1">
+        <xpath expr="//t[@t-set-slot='control-panel-create-button']" position="inside">
+            <div class="d-inline-flex align-items-center me-2 my-1 sqc-barcode-scan-container" t-if="props.showButtons and !env.inDialog">
+                <div class="input-group input-group-sm shadow-sm" style="max-width: 380px;">
+                    <span class="input-group-text bg-primary text-white fw-bold">
+                        <i class="fa fa-barcode me-1"/> Serial/Barcode
+                    </span>
+                    <input type="text"
+                           class="form-control form-control-sm fw-bold border-primary"
+                           placeholder="Quét hoặc nhập Barcode..."
+                           t-ref="barcodeInput"
+                           t-on-keydown="onBarcodeKeydown"/>
+                </div>
+            </div>
+        </xpath>
+    </t>
+
+</templates>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="t4_sqc.SqcBarcodeField" t-inherit="web.CharField">
+        <xpath expr="//input" position="attributes">
+            <attribute name="t-on-keydown">onKeydown</attribute>
+        </xpath>
+    </t>
+</templates>

@@ -1,0 +1,45 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_sqc_defect_category_user,sqc.defect.category user,model_sqc_defect_category,t4_sqc.group_t4_sqc_user,1,1,1,1
+access_sqc_defect_category_manager,sqc.defect.category manager,model_sqc_defect_category,t4_sqc.group_t4_sqc_manager,1,1,1,1
+
+access_sqc_defect_severity_user,sqc.defect.severity user,model_sqc_defect_severity,t4_sqc.group_t4_sqc_user,1,1,1,1
+access_sqc_defect_severity_manager,sqc.defect.severity manager,model_sqc_defect_severity,t4_sqc.group_t4_sqc_manager,1,1,1,1
+
+access_sqc_defect_type_user,sqc.defect.type user,model_sqc_defect_type,t4_sqc.group_t4_sqc_user,1,1,1,1
+access_sqc_defect_type_manager,sqc.defect.type manager,model_sqc_defect_type,t4_sqc.group_t4_sqc_manager,1,1,1,1
+
+access_t4_sqc_document_user,t4.sqc.document user,model_t4_sqc_document,t4_sqc.group_t4_sqc_user,1,1,1,1
+access_t4_sqc_document_manager,t4.sqc.document manager,model_t4_sqc_document,t4_sqc.group_t4_sqc_manager,1,1,1,1
+
+access_t4_sqc_document_line_user,t4.sqc.document.line user,model_t4_sqc_document_line,t4_sqc.group_t4_sqc_user,1,1,1,1
+access_t4_sqc_document_line_manager,t4.sqc.document.line manager,model_t4_sqc_document_line,t4_sqc.group_t4_sqc_manager,1,1,1,1
+
+access_t4_sqc_plan_user,t4.sqc.plan user,model_t4_sqc_plan,t4_sqc.group_t4_sqc_user,1,1,1,0
+access_t4_sqc_plan_manager,t4.sqc.plan manager,model_t4_sqc_plan,t4_sqc.group_t4_sqc_manager,1,1,1,1
+
+access_t4_sqc_result_user,t4.sqc.result user,model_t4_sqc_result,t4_sqc.group_t4_sqc_user,1,1,1,0
+access_t4_sqc_result_manager,t4.sqc.result manager,model_t4_sqc_result,t4_sqc.group_t4_sqc_manager,1,1,1,1
+
+access_t4_sqc_result_defect_user,t4.sqc.result.defect user,model_t4_sqc_result_defect,t4_sqc.group_t4_sqc_user,1,1,1,1
+access_t4_sqc_result_defect_manager,t4.sqc.result.defect manager,model_t4_sqc_result_defect,t4_sqc.group_t4_sqc_manager,1,1,1,1
+
+access_t4_sqc_phase_user,t4.sqc.phase user,model_t4_sqc_phase,t4_sqc.group_t4_sqc_user,1,1,1,1
+access_t4_sqc_phase_manager,t4.sqc.phase manager,model_t4_sqc_phase,t4_sqc.group_t4_sqc_manager,1,1,1,1
+
+access_t4_sqc_inspection_user,t4.sqc.inspection user,model_t4_sqc_inspection,t4_sqc.group_t4_sqc_user,1,1,1,0
+access_t4_sqc_inspection_manager,t4.sqc.inspection manager,model_t4_sqc_inspection,t4_sqc.group_t4_sqc_manager,1,1,1,1
+
+access_t4_sqc_inspection_phase_user,t4.sqc.inspection.phase user,model_t4_sqc_inspection_phase,t4_sqc.group_t4_sqc_user,1,1,1,0
+access_t4_sqc_inspection_phase_manager,t4.sqc.inspection.phase manager,model_t4_sqc_inspection_phase,t4_sqc.group_t4_sqc_manager,1,1,1,1
+
+access_t4_sqc_inspection_check_user,t4.sqc.inspection.check user,model_t4_sqc_inspection_check,t4_sqc.group_t4_sqc_user,1,1,1,0
+access_t4_sqc_inspection_check_manager,t4.sqc.inspection.check manager,model_t4_sqc_inspection_check,t4_sqc.group_t4_sqc_manager,1,1,1,1
+
+access_t4_sqc_kiosk_user,t4.sqc.kiosk user,model_t4_sqc_kiosk,t4_sqc.group_t4_sqc_manager,1,1,1,1
+access_t4_sqc_kiosk_employee_user,t4.sqc.kiosk employee user,model_t4_sqc_kiosk_employee,t4_sqc.group_t4_sqc_manager,1,1,1,1
+access_stock_lot_patch_user,stock.lot.patch user,model_stock_lot_patch,t4_sqc.group_t4_sqc_user,1,1,1,0
+access_stock_lot_patch_manager,stock.lot.patch manager,model_stock_lot_patch,t4_sqc.group_t4_sqc_manager,1,1,1,1
+access_t4_sqc_epc_header_user,t4.sqc.epc.header user,model_t4_sqc_epc_header,t4_sqc.group_t4_sqc_user,1,1,1,0
+access_t4_sqc_epc_header_manager,t4.sqc.epc.header manager,model_t4_sqc_epc_header,t4_sqc.group_t4_sqc_manager,1,1,1,1
+access_t4_sqc_kiosk_session_user,t4.sqc.kiosk.session user,model_t4_sqc_kiosk_session,t4_sqc.group_t4_sqc_user,1,1,1,0
+access_t4_sqc_kiosk_session_manager,t4.sqc.kiosk.session manager,model_t4_sqc_kiosk_session,t4_sqc.group_t4_sqc_manager,1,1,1,1

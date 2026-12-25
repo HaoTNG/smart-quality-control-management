@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="seq_t4_sqc_plan" model="ir.sequence">
+        <field name="name">Mã kế hoạch KCS</field>
+        <field name="code">t4.sqc.plan</field>
+        <field name="prefix">PLAN-</field>
+        <field name="padding">5</field>
+        <field name="number_increment">1</field>
+    </record>
+
+    <record id="seq_sqc_defect_type" model="ir.sequence">
+        <field name="name">Mã lỗi SQC</field>
+        <field name="code">sqc.defect.type</field>
+        <field name="prefix">ERR-</field>
+        <field name="padding">4</field>
+        <field name="number_increment">1</field>
+    </record>
+
+    <record id="seq_sqc_defect_category" model="ir.sequence">
+        <field name="name">Mã Category lỗi SQC</field>
+        <field name="code">sqc.defect.category</field>
+        <field name="prefix">CAT-</field>
+        <field name="padding">4</field>
+        <field name="number_increment">1</field>
+    </record>
+
+    <record id="seq_t4_sqc_result" model="ir.sequence">
+        <field name="name">Mã lượt kiểm tra KCS</field>
+        <field name="code">t4.sqc.result</field>
+        <field name="prefix">KCS-</field>
+        <field name="padding">5</field>
+        <field name="number_increment">1</field>
+    </record>
+
+    <record id="seq_t4_sqc_repair" model="ir.sequence">
+        <field name="name">Mã phiếu sửa chữa KCS</field>
+        <field name="code">t4.sqc.repair</field>
+        <field name="prefix">REP-</field>
+        <field name="padding">5</field>
+        <field name="number_increment">1</field>
+    </record>
+    <record id="seq_t4_sqc_product_sku" model="ir.sequence">
+        <field name="name">Mã SKU sản phẩm</field>
+        <field name="code">t4.sqc.product.sku</field>
+        <field name="prefix">SKU-</field>
+        <field name="padding">5</field>
+        <field name="number_increment">1</field>
+    </record>
+</odoo>

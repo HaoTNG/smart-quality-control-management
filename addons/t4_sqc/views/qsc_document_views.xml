@@ -1,0 +1,658 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+    <odoo>
+
+        <!-- ========================================================= -->
+        <!-- KCS DOCUMENT LIST VIEW                                    -->
+        <!-- ========================================================= -->
+
+        <record id="view_t4_sqc_document_list" model="ir.ui.view">
+
+            <field name="name">t4.sqc.document.list</field>
+
+            <field name="model">t4.sqc.document</field>
+
+            <field name="arch" type="xml">
+
+                <list
+                    decoration-muted="not active"
+                    decoration-info="is_variant_document"
+                >
+
+                    <field name="active" column_invisible="1"/>
+                    <field name="is_variant_document" column_invisible="1"/>
+
+                    <field name="name"
+                        string="Tên tài liệu"/>
+
+                    <field name="product_tmpl_id"
+                        string="Sản phẩm"/>
+
+                    <field name="product_id"
+                        string="Variant"/>
+
+                    <field name="write_date"
+                        string="Cập nhật"/>
+
+                </list>
+
+            </field>
+
+        </record>
+
+
+        <!-- ========================================================= -->
+        <!-- KCS DOCUMENT SEARCH VIEW                                  -->
+        <!-- ========================================================= -->
+
+        <record id="view_t4_sqc_document_search" model="ir.ui.view">
+
+            <field name="name">t4.sqc.document.search</field>
+
+            <field name="model">t4.sqc.document</field>
+
+            <field name="arch" type="xml">
+
+                <search>
+
+                    <field name="name"
+                        string="Tên tài liệu"/>
+
+                    <field name="product_tmpl_id"
+                        string="Sản phẩm"/>
+
+                    <field name="product_id"
+                        string="Variant"/>
+
+                    <separator/>
+
+                    <filter
+                        string="Đang sử dụng"
+                        name="active"
+                        domain="[('active', '=', True)]"
+                    />
+
+                    <filter
+                        string="Đã lưu trữ"
+                        name="inactive"
+                        domain="[('active', '=', False)]"
+                    />
+
+                    <separator/>
+
+                    <filter
+                        string="Document Product"
+                        name="template_document"
+                        domain="[('product_id', '=', False)]"
+                    />
+
+                    <filter
+                        string="Document Variant"
+                        name="variant_document"
+                        domain="[('product_id', '!=', False)]"
+                    />
+
+                    <group>
+
+                        <filter
+                            string="Sản phẩm"
+                            name="group_product"
+                            context="{'group_by': 'product_tmpl_id'}"
+                        />
+
+                        <filter
+                            string="Variant"
+                            name="group_variant"
+                            context="{'group_by': 'product_id'}"
+                        />
+
+                    </group>
+
+                </search>
+
+            </field>
+
+        </record>
+
+
+        <!-- ========================================================= -->
+        <!-- KCS DOCUMENT FORM VIEW                                    -->
+        <!-- ========================================================= -->
+
+        <record id="view_t4_sqc_document_form" model="ir.ui.view">
+
+            <field name="name">t4.sqc.document.form</field>
+
+            <field name="model">t4.sqc.document</field>
+
+            <field name="arch" type="xml">
+
+                <form>
+
+                    <!-- ================================================= -->
+                    <!-- HEADER                                              -->
+                    <!-- ================================================= -->
+
+                    <header>
+
+                        <!-- <button
+                            name="action_sync_template_lines"
+                            string="Đồng bộ lỗi từ Product"
+                            type="object"
+                            class="btn-secondary"
+                            invisible="not is_variant_document"
+                        /> -->
+
+                        <button
+                            name="action_view_plans"
+                            string="Kế hoạch KCS"
+                            type="object"
+                            class="btn-secondary"
+                            invisible="plan_count == 0"
+                        />
+
+                    </header>
+
+
+                    <!-- ================================================= -->
+                    <!-- SHEET                                                -->
+                    <!-- ================================================= -->
+
+                    <sheet>
+
+                        <!-- ============================================= -->
+                        <!-- STAT BUTTONS                                  -->
+                        <!-- ============================================= -->
+
+                        <div
+                            class="oe_button_box"
+                            name="button_box"
+                        >
+
+                            <button
+                                name="action_view_plans"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-tasks"
+                                invisible="plan_count == 0"
+                            >
+
+                                <field
+                                    name="plan_count"
+                                    widget="statinfo"
+                                    string="Kế hoạch"
+                                />
+
+                            </button>
+
+                        </div>
+
+
+                        <!-- ============================================= -->
+                        <!-- TITLE                                          -->
+                        <!-- ============================================= -->
+
+                        <div class="oe_title">
+
+                            <label for="name"/>
+
+                            <h1>
+
+                                <field
+                                    name="name"
+                                    readonly="1"
+                                />
+
+                            </h1>
+
+                        </div>
+
+
+                        <!-- ============================================= -->
+                        <!-- DOCUMENT INFORMATION                           -->
+                        <!-- ============================================= -->
+
+                        <group>
+
+                            <group string="Thông tin sản phẩm">
+
+                                <field
+                                    name="is_variant_document"
+                                    invisible="1"
+                                />
+
+                                <field
+                                    name="active"
+                                    invisible="1"
+                                />
+
+                                <field
+                                    name="product_tmpl_id"
+                                    readonly="id and is_variant_document"
+                                    force_save="1"
+                                />
+
+                                <field
+                                    name="product_id"
+                                    domain="[('product_tmpl_id', '=', product_tmpl_id)]"
+                                    readonly="id and is_variant_document"
+                                    force_save="1"
+                                    invisible="not is_variant_document"
+                                />
+
+                            </group>
+
+                            <group string="Hình ảnh KCS &amp; Cấu hình Kiosk">
+                                <field name="kcs_min_seconds"/>
+                                <field
+                                    name="product_image"
+                                    widget="image"
+                                    class="oe_avatar"
+                                    options="{'size': [180, 180]}"
+                                    string="Hình ảnh sản phẩm - Mặt trước"
+                                />
+                                <field
+                                    name="product_image_back"
+                                    widget="image"
+                                    class="oe_avatar"
+                                    options="{'size': [180, 180]}"
+                                    string="Hình ảnh sản phẩm - Mặt sau"
+                                />
+                            </group>
+
+                        </group>
+
+
+                        <!-- ============================================= -->
+                        <!-- NOTE FOR VARIANT                              -->
+                        <!-- ============================================= -->
+
+                        <div
+                            class="alert alert-info"
+                            role="alert"
+                            invisible="not is_variant_document"
+                        >
+
+                            <strong>Document Variant</strong>
+
+                            <br/>
+
+                            Các lỗi ban đầu được kế thừa từ
+                            Product Template.
+
+                            Bạn có thể tùy chỉnh riêng từng lỗi cho Variant
+                            mà không làm thay đổi Product Template.
+
+                        </div>
+
+
+                        <!-- ============================================= -->
+                        <!-- NOTE FOR TEMPLATE                             -->
+                        <!-- ============================================= -->
+
+                        <div
+                            class="alert alert-secondary"
+                            role="alert"
+                            invisible="is_variant_document"
+                        >
+
+                            <strong>Document Product</strong>
+
+                            <br/>
+
+                            Đây là bộ tiêu chí KCS chuẩn cho Product.
+                            Các Product Variant có thể kế thừa và
+                            tùy chỉnh riêng từ bộ tiêu chí này.
+
+                        </div>
+
+
+                        <!-- ============================================= -->
+                        <!-- NOTEBOOK                                      -->
+                        <!-- ============================================= -->
+
+                        <notebook>
+
+
+                            <!-- ========================================= -->
+                            <!-- TAB: TIÊU CHÍ KIỂM TRA                    -->
+                            <!-- ========================================= -->
+
+                            <page
+                                string="Tiêu chí kiểm tra"
+                                name="testing_criteria"
+                            >
+
+                                <field
+                                    name="line_ids"
+                                    nolabel="1"
+                                >
+
+                                    <list
+                                        editable="bottom"
+                                        default_order="sequence,id"
+                                    >
+
+                                        <field
+                                            name="sequence"
+                                            widget="handle"
+                                        />
+
+                                        <field
+                                            name="category_id"
+                                            string="Category lỗi"
+                                        />
+
+                                        <field
+                                            name="defect_id"
+                                            string="Mã lỗi"
+                                        />
+
+                                        <field
+                                            name="location"
+                                            string="Vị trí"
+                                        />
+
+                                        <!-- <field
+                                            name="is_inherited"
+                                            string="Kế thừa"
+                                            widget="boolean"
+                                            optional="show"
+                                            readonly="1"
+                                        />
+
+                                        <field
+                                            name="is_customized"
+                                            string="Tùy chỉnh"
+                                            widget="boolean"
+                                            optional="show"
+                                            readonly="1"
+                                        /> -->
+
+                                        <button
+                                            name="action_view_detail"
+                                            type="object"
+                                            string="View"
+                                            class="btn-secondary"
+                                        />
+
+                                    </list>
+
+                                </field>
+
+                            </page>
+
+
+                            <!-- ========================================= -->
+                            <!-- TAB: TÀI LIỆU                              -->
+                            <!-- ========================================= -->
+
+                            <!-- <page
+                                string="Tài liệu"
+                                name="documents"
+                            >
+
+                                <group>
+
+                                    <field
+                                        name="attachment_ids"
+                                        widget="many2many_binary"
+                                        nolabel="1"
+                                    />
+
+                                </group>
+
+                            </page> -->
+
+
+                            <!-- ========================================= -->
+                            <!-- TAB: PRODUCT VARIANT                       -->
+                            <!-- ========================================= -->
+
+                            <page
+                                string="Product Variant"
+                                name="product_variant"
+                                invisible="is_variant_document"
+                            >
+
+                                <field
+                                    name="variant_ids"
+                                    nolabel="1"
+                                >
+
+                                    <list>
+
+                                        <field
+                                            name="display_name"
+                                            string="Variant"
+                                        />
+
+                                        <button
+                                            name="action_view_sqc_documents"
+                                            type="object"
+                                            string="View"
+                                            class="btn-secondary"
+                                        />
+
+                                    </list>
+
+                                </field>
+
+                            </page>
+
+                        </notebook>
+
+                    </sheet>
+
+
+                    <!-- ============================================= -->
+                    <!-- CHATTER                                      -->
+                    <!-- ============================================= -->
+
+                    <chatter/>
+
+                </form>
+
+            </field>
+
+        </record>
+
+
+        <!-- ========================================================= -->
+        <!-- KCS DOCUMENT LINE FORM - POPUP                           -->
+        <!-- ========================================================= -->
+
+        <record
+            id="view_t4_sqc_document_line_form"
+            model="ir.ui.view"
+        >
+
+            <field name="name">t4.sqc.document.line.form</field>
+
+            <field name="model">t4.sqc.document.line</field>
+
+            <field name="arch" type="xml">
+
+                <form string="Chi tiết tiêu chí KCS">
+
+                    <sheet>
+
+                        <!-- ========================================= -->
+                        <!-- HEADER INFORMATION                         -->
+                        <!-- ========================================= -->
+
+                        <group>
+
+                            <group string="Thông tin tài liệu &amp; lỗi">
+
+                                <field
+                                    name="document_id"
+                                    readonly="1"
+                                    string="Tài liệu KCS"
+                                />
+
+                                <field
+                                    name="product_tmpl_id"
+                                    readonly="1"
+                                    string="Sản phẩm"
+                                    invisible="not product_tmpl_id"
+                                />
+
+                                <field
+                                    name="category_id"
+                                />
+
+                                <field
+                                    name="defect_id"
+                                />
+
+                                <field
+                                    name="sequence"
+                                />
+
+                            </group>
+
+                            <group string="Hình ảnh sản phẩm" invisible="not product_image">
+                                <field
+                                    name="product_image"
+                                    widget="image"
+                                    class="oe_avatar"
+                                    options="{'size': [180, 180]}"
+                                />
+                            </group>
+
+                        </group>
+
+
+                        <!-- ========================================= -->
+                        <!-- LOCATION                                   -->
+                        <!-- ========================================= -->
+
+                        <group string="Vị trí kiểm tra">
+
+                            <field
+                                name="location"
+                                nolabel="1"
+                                placeholder="Nhập vị trí cần kiểm tra..."
+                            />
+
+                        </group>
+
+
+                        <!-- ========================================= -->
+                        <!-- INSTRUCTION                                -->
+                        <!-- ========================================= -->
+
+                        <group string="Hướng dẫn kiểm tra">
+
+                            <field
+                                name="instruction_text"
+                                nolabel="1"
+                                placeholder="Nhập hướng dẫn kiểm tra..."
+                            />
+
+                        </group>
+
+
+                        <!-- ========================================= -->
+                        <!-- ATTACHMENTS                                -->
+                        <!-- ========================================= -->
+
+                        <group string="Tài liệu đính kèm">
+
+                            <field
+                                name="attachment_ids"
+                                widget="many2many_binary"
+                                nolabel="1"
+                            />
+
+                        </group>
+
+
+                        <!-- ========================================= -->
+                        <!-- VIDEO                                      -->
+                        <!-- ========================================= -->
+
+                        <group string="Video hướng dẫn">
+
+                            <field
+                                name="video_url"
+                                placeholder="https://..."
+                            />
+
+                        </group>
+
+                    </sheet>
+
+
+                    <!-- ============================================= -->
+                    <!-- FOOTER                                       -->
+                    <!-- ============================================= -->
+
+                    <footer>
+
+                        <button
+                            string="Lưu"
+                            special="save"
+                            class="btn-primary"
+                            data-hotkey="s"
+                            invisible="not context.get('edit', True)"
+                        />
+
+                        <button
+                            string="Đóng"
+                            special="cancel"
+                            class="btn-secondary"
+                            data-hotkey="x"
+                        />
+
+                    </footer>
+
+                </form>
+
+            </field>
+
+        </record>
+
+
+        <!-- ========================================================= -->
+        <!-- ACTION: KCS DOCUMENT                                    -->
+        <!-- ========================================================= -->
+
+        <record
+            id="action_t4_sqc_document"
+            model="ir.actions.act_window"
+        >
+
+            <field name="name">Tài liệu KCS</field>
+
+            <field name="res_model">t4.sqc.document</field>
+
+            <field name="view_mode">list,form</field>
+
+            <field
+                name="search_view_id"
+                ref="view_t4_sqc_document_search"
+            />
+
+            <field name="help" type="html">
+
+                <p class="o_view_nocontent_smiling_face">
+
+                    Tạo Tài liệu KCS đầu tiên
+
+                </p>
+
+                <p>
+
+                    Tạo bộ tiêu chí kiểm tra cho Product.
+                    Product Variant có thể kế thừa và tùy chỉnh
+                    bộ tiêu chí này.
+
+                </p>
+
+            </field>
+
+        </record>
+
+    </odoo>
